@@ -1,10 +1,10 @@
 # PROGRESS.md — Журнал сессий
 
 ## Где остановились (Current Status)
-- Реализованы все этапы 1–5 из `PLAN.md`: backend (FastAPI + WebSocket + SQLite), frontend (React/Vite/Tailwind, экраны `/`, `/screen/:code`, `/host/:code`, `/play/:code`, `/admin`, `/results/:code`), Telegram-бот (aiogram 3.x), тесты, e2e-прогон и Docker-деплой.
-- Backend-тесты: `53 passed` (`backend/tests/`). Frontend собирается без ошибок (`npm run build`). Сквозной WS-прогон (соло: `multiple_choice` / `speed_choice` / `buzzer` / музыка / личный раунд; команды: MC + BUZZ) пройден.
-- Docker Compose (backend + frontend/Nginx + bot) собран и проверен через reverse proxy, включая WebSocket `/ws/`.
-- **Следующий шаг:** заполнить `.env` реальным `BOT_TOKEN` от `@BotFather` и провести живой прогон Telegram-анкеты; при выкладке на VPS — TLS-сертификат перед Nginx (WSS) и регулярный `python scripts/backup.py` по cron.
+- Реализованы все этапы 1–6 из `PLAN.md`: backend (FastAPI + WebSocket + SQLite), frontend (React/Vite/Tailwind, экраны `/`, `/screen/:code`, `/host/:code`, `/play/:code`, `/admin/builder`, `/admin/bank`, `/results/:code`), Telegram-бот (aiogram 3.x), LLM-клиент с fallback-цепочкой, тесты, e2e-прогон, Docker-деплой и подготовка к публикации на GitHub (README на русском, `LICENSE` MIT, скриншоты, `.env.example`, `.gitignore`).
+- Backend-тесты: `66 passed` (`backend/tests/`, включая `tests/test_llm_client.py`). Frontend собирается без ошибок (`npm run build`). `docker compose config` валиден. Визуальный QA через Playwright MCP: `/host/:code` (1440×900) и `/play/:code` (390×844) — 0 `console.error`, без горизонтального скролла; QR входа в игру в лобби `/host` проверен.
+- **Публикация на GitHub (финальная проверка):** `.gitignore` содержит все обязательные правила; `.env.example` дополнен `MEDIA_DIR`, `SEED_DIR`, `HTTP_PORT` (только безопасные заглушки); `README.md` приведён к требованиям (шапка с `docs/preview.png`, возможности, стек, `.env`, варианты ИИ A/B/C в `<details>` с пометкой про обезличенные промпты и Privacy OpenRouter, раздел «Варианты запуска» из 4 вариантов, маршруты/порты, структура, тесты, MIT); собран `docs/preview.png` из скриншотов `docs/screenshots/host-lobby.png` (1440×900) и `player-join.png` (390×844). `git status` подтверждает, что `.env` и `data/partyquiz.db*` не отслеживаются.
+- **Следующий шаг:** заполнить `.env` реальным `BOT_TOKEN` от `@BotFather` и провести живой прогон Telegram-анкеты; при желании указать `LLM_API_KEY` (DeepSeek) и `LLM_FALLBACK_*` (OpenRouter) и проверить генерацию на реальном ключе; при выкладке на VPS — TLS-сертификат перед Nginx (WSS) и регулярный `python scripts/backup.py` по cron.
 
 ## Сделано за последние сессии (Recent Done)
 - **Этап 0:** документация (`AGENTS.md`, `.clinerules`, `SPEC.md`, `PLAN.md`, `PROGRESS.md`, `README.md`, `docs/*`), `.gitignore`, `.env.example`, проектные скиллы `.agents/skills/*`.
@@ -17,20 +17,30 @@
   - Исправлены найденные баги: автоопределение разделителя CSV (`;`/`,`/таб) и cp1251; регистронезависимость для кириллицы в SQLite через пользовательскую функцию `casefold()` (дубли имён/команд, поиск по банку); сброс `room.buzzer_winner_id` после неверного вердикта BUZZ.
   - Сквозной e2e-прогон по реальным REST + WebSocket: соло-комната (3 механики, музыкальный раунд с аудио-медиа, личный раунд с наблюдателем) и командная комната (счёт команды, блокировка второго ответа и BUZZ сокомандника); проверена авторизация WS.
   - Деплой: `backend/Dockerfile`, `frontend/Dockerfile` + `frontend/nginx.conf` (прокси `/api`, `/media`, `/ws`), `bot/Dockerfile`, `docker-compose.yml`, `.dockerignore`, `scripts/backup.py` (SQLite backup API + медиа + ротация), обновлён `docs/DEPLOYMENT.md`.
+- **Этап 6:**
+  - Новый `backend/app/services/llm_client.py`: `LLMEndpoint`, `get_llm_endpoints()` (primary → fallback), `build_payload()` (DeepSeek `thinking`, OpenRouter `reasoning.enabled`, прочие без вендорских параметров, всегда `response_format: json_object`), `complete_json()` с валидатором на попытку, `_extract_json()`, ошибки `LLMNotConfiguredError`/`LLMRequestError`.
+  - `config.py` переведён на `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` / `LLM_THINKING` / `LLM_FALLBACK_*` (старые `OPENAI_*` удалены). `ai_pack_generator.py` использует `complete_json` (без ключа — HTTP 400 `LLM_API_KEY не настроен в .env`, при сбое всех эндпоинтов — HTTP 502).
+  - `question_generator.py`: синхронные функции сохранены; добавлены `_collect_personal_specs`, `_parse_distractors_response`, `_generate_distractors_batch` (один обезличенный батч: только `id`, `category`, `answer`, без имён) и `async generate_personal_questions_with_ai(...)`; `rooms.py::generate_personal_round` вызывает async-версию. При недоступности LLM — ответы других игроков + локальный `make_distractors`.
+  - `bot/main.py`: `is_placeholder_token()`, лог `Telegram bot disabled: BOT_TOKEN not set` и выход с кодом 0 (без перезапуска в Docker); при пустом `BOT_API_SECRET` — предупреждение и выход.
+  - `docker-compose.yml`: `env_file: .env` для `backend` и `bot`, контейнерные оверрайды путей/адресов, `FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost}`. `docker-compose config` проходит.
+  - `HostPage.tsx`: в лобби добавлен `QrCard` с `playUrl = window.location.origin + /play/<roomCode>` (QR от текущего адреса, работает по Wi‑Fi без пересборки).
+  - Тесты: `tests/test_llm_client.py` (13 тестов: payload DeepSeek/OpenRouter/generic, резолв эндпоинтов, fallback при 500 и невалидном JSON, ошибки, fallback в AI-генераторе, обезличенность батча, локальный fallback, пропуск LLM без ключа); `conftest.py` и `test_api.py` обновлены под `LLM_API_KEY`. Итог: `66 passed`.
+  - Документация и публикация: переписан `README.md` на русском (возможности, стек, `.env`, 3 варианта ИИ в `<details>`, Docker / Wi‑Fi / dev / VPS HTTPS+WSS, маршруты и порты, структура, тесты, MIT), создан `LICENSE` (MIT, 2026), добавлены скриншоты `docs/screenshots/host-lobby.png` (1440×900) и `docs/screenshots/player-join.png` (390×844) и сводный `docs/preview.png`; обновлены `.env.example` (включая `MEDIA_DIR`, `SEED_DIR`, `HTTP_PORT`), `.gitignore`, `docs/DEPLOYMENT.md`, `docs/GAME_RULES.md`, `docs/SECURITY.md`.
 
 ## Известные проблемы и долги (Issues)
 - Реальный Telegram-бот не запускался с `@BotFather` — нужен `BOT_TOKEN`; проверены импорт, роутер и HTTP-клиент на временном backend.
+- Реальный вызов LLM с боевым ключом не выполнялся (в тестах HTTP-клиент подменяется моком); без `LLM_API_KEY` игра работает без ИИ.
 - Миграции Alembic не настроены: схема создаётся через `Base.metadata.create_all`; при изменении моделей существующую БД нужно пересоздавать или добавлять миграции.
 - Поиск музыки через iTunes Search API требует интернет-доступа; в тестах подменяется моком.
-- Опциональный AI-генератор требует `OPENAI_API_KEY`; без ключа возвращает понятную ошибку 400.
 - Локальная `data/partyquiz.db` содержит тестовые комнаты (например, `KRH3L`), в git не попадает.
 
 ## Принятые решения (Decisions)
 - **Стек:** FastAPI + WebSockets + SQLite (backend), React + Vite + Tailwind + Framer Motion (frontend), `aiogram` 3.x (бот) — минимальный порог входа и простой деплой на одном VPS.
 - **Честный buzzer:** время нажатия фиксируется строго на сервере с блокировкой `asyncio.Lock`, время хранится в UTC/epoch ms.
-- **Генерация дистракторов для личного раунда:** сначала берутся ответы других участников на тот же вопрос, при нехватке — fallback из словаря (и опционально LLM).
+- **LLM-клиент:** единый OpenAI-совместимый клиент в JSON-режиме; DeepSeek отключает рассуждения через `thinking: {"type": "disabled"}`, OpenRouter — через `reasoning: {"enabled": false}`; прочие провайдеры получают только стандартные поля. Резерв включается заданным `LLM_FALLBACK_API_KEY`; пустые `LLM_FALLBACK_BASE_URL`/`MODEL` резолвятся автоматически (хост OpenRouter → `openrouter/free`, DeepSeek → `deepseek-flash`).
+- **Генерация дистракторов для личного раунда:** один обезличенный батч-запрос к LLM (только `id`, категория, правильный ответ) → ответы других участников на тот же вопрос → fallback из словаря. Имена и шаблоны вопросов в LLM не уходят.
 - **База вопросов:** `question_bank` отделена от `questions` комнаты, чтобы вести учёт сыгранных вопросов (`times_played`, `question_history`); сборка раундов ручная и рандомная, импорт `.siq`, JSON, CSV, поиск музыки iTunes и AI-генерация.
-- **Безопасность:** `ADMIN_TOKEN` опционален только для локальной разработки (иначе 401); `/api/bot/*` требует `BOT_API_SECRET` (иначе 503/401); правильные ответы и сырые анкеты не уходят клиентам до `reveal`; `.siq` проверяется на Zip Slip, зашифрованные файлы и лимиты размера/числа файлов.
-- **Деплой:** Docker Compose с Nginx-прокси и WSS-совместимым `/ws/`; volume `./data:/app/data`; сид-файлы в образе (`/app/seeds`), резервные копии через `scripts/backup.py`.
+- **Безопасность:** `ADMIN_TOKEN` опционален только для локальной разработки (иначе 401); `/api/bot/*` требует `BOT_API_SECRET` (иначе 503/401); правильные ответы и сырые анкеты не уходят клиентам до `reveal`; `.siq` проверяется на Zip Slip, зашифрованные файлы и лимиты размера/числа файлов; секреты только в `.env`.
+- **Деплой:** Docker Compose с `env_file: .env` для `backend` и `bot`, Nginx-прокси и WSS-совместимым `/ws/`; volume `./data:/app/data`; сид-файлы в образе (`/app/seeds`), резервные копии через `scripts/backup.py`. После смены `.env` — `docker compose up -d --force-recreate`.
 - **MCP и локальные скиллы:** Context7 для актуальных библиотечных API, Playwright MCP для визуального QA (в `opencode.jsonc` настроен запуск через `msedge`).
 - **Пометка в `PLAN.md`:** пользовательская строка «по соглосованию» сохранена без изменений.

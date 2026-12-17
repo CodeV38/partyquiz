@@ -22,9 +22,15 @@ class Settings(BaseSettings):
     bot_token: str = ""
     bot_username: str = ""
 
-    openai_api_key: str = ""
-    openai_base_url: str = "https://api.openai.com/v1"
-    openai_model: str = "gpt-4o-mini"
+    # Основная LLM (OpenAI-совместимый API; по умолчанию DeepSeek).
+    llm_api_key: str = ""
+    llm_base_url: str = "https://api.deepseek.com"
+    llm_model: str = "deepseek-flash"
+    llm_thinking: bool = False
+    # Опциональная резервная LLM (используется, если задан LLM_FALLBACK_API_KEY).
+    llm_fallback_base_url: str = ""
+    llm_fallback_api_key: str = ""
+    llm_fallback_model: str = ""
 
     max_upload_mb: int = 25
     max_siq_unpacked_mb: int = 200

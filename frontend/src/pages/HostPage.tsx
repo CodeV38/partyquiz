@@ -24,6 +24,7 @@ import { useGameSocket } from "../hooks/useGameSocket";
 import { Badge } from "../components/ui/Badge";
 import { GlassCard } from "../components/ui/GlassCard";
 import { Leaderboard } from "../components/ui/Leaderboard";
+import { QrCard } from "../components/ui/QrCard";
 import { Podium } from "../components/ui/Podium";
 import { TimerBar } from "../components/ui/TimerBar";
 import { categoryLabel, cn, formatScore, readHostToken, saveHostToken } from "../lib/utils";
@@ -34,6 +35,8 @@ export function HostPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const queryToken = useMemo(() => new URLSearchParams(location.search).get("token"), [location.search]);
+  // QR строится от текущего адреса страницы, чтобы работать по локальному Wi-Fi без пересборки.
+  const playUrl = useMemo(() => `${window.location.origin}/play/${roomCode}`, [roomCode]);
   const [hostToken, setHostToken] = useState<string>(() => queryToken || readHostToken(roomCode));
   const [tokenInput, setTokenInput] = useState("");
   const [pending, setPending] = useState(false);
@@ -213,7 +216,10 @@ export function HostPage() {
               Покажите экран друзьям. Игроки сканируют QR-код или вводят код{" "}
               <span className="font-display font-bold tracking-widest text-cyan-200">{roomCode}</span>.
             </p>
-            <div className="mt-5 grid grid-cols-3 gap-2 text-center">
+            <div className="mt-4 flex justify-center">
+              <QrCard value={playUrl} label="Войти в игру" hint={`Код комнаты: ${roomCode}`} size={168} />
+            </div>
+            <div className="mt-4 grid grid-cols-3 gap-2 text-center">
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
                 <div className="font-display text-2xl font-bold text-white">{state.rounds.length}</div>
                 <div className="text-[11px] text-slate-400">раундов</div>

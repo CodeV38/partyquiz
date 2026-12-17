@@ -19,7 +19,8 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + _TEST_DB.as_posix()
 os.environ["BOT_API_SECRET"] = "test-bot-secret"
 os.environ["ADMIN_TOKEN"] = ""
 os.environ["FRONTEND_BASE_URL"] = "http://localhost:5173"
-os.environ["OPENAI_API_KEY"] = ""
+os.environ["LLM_API_KEY"] = ""
+os.environ["LLM_FALLBACK_API_KEY"] = ""
 
 
 @pytest_asyncio.fixture(autouse=True)

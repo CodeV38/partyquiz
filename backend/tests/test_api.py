@@ -609,7 +609,7 @@ async def test_bank_imports_and_media_upload(client: httpx.AsyncClient, tmp_path
         "/api/bank/generate-ai", json={"topic": "Космос", "difficulty": "easy", "count": 3}
     )
     assert ai_unavailable.status_code == 400
-    assert "OPENAI_API_KEY" in ai_unavailable.json()["detail"]
+    assert "LLM_API_KEY" in ai_unavailable.json()["detail"]
 
 
 async def test_music_search_endpoint(client: httpx.AsyncClient, monkeypatch):

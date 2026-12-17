@@ -35,7 +35,7 @@ from app.schemas import (
     RoomOut,
     RoundBuilt,
 )
-from app.services.question_generator import generate_personal_questions
+from app.services.question_generator import generate_personal_questions_with_ai
 from app.utils import generate_room_code, generate_token, utcnow
 
 router = APIRouter(prefix="/api/rooms", tags=["rooms"])
@@ -470,7 +470,7 @@ async def generate_personal_round(
     q_dicts = [
         {"id": q.id, "quiz_template": q.quiz_template, "category": q.category} for q in survey_questions
     ]
-    drafts = generate_personal_questions(
+    drafts = await generate_personal_questions_with_ai(
         q_dicts, grouped, max_questions=payload.max_questions, seed=room.id * 7919
     )
     if not drafts:

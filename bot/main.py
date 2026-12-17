@@ -17,6 +17,33 @@ from handlers import survey
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", stream=sys.stdout)
 logger = logging.getLogger("partyquiz_bot")
 
+_PLACEHOLDER_TOKENS = {
+    "your_telegram_bot_token",
+    "your_bot_token",
+    "bot_token",
+    "token",
+    "change_me",
+    "changeme",
+    "placeholder",
+    "replace_me",
+    "example",
+}
+_PLACEHOLDER_PREFIXES = ("your_", "your-", "change_me", "change-me", "placeholder", "replace_me", "replace-me", "xxx")
+
+
+def is_placeholder_token(token: str) -> bool:
+    """Проверяет, что BOT_TOKEN пустой или является заглушкой из .env.example."""
+    value = (token or "").strip()
+    if not value:
+        return True
+    lowered = value.lower()
+    if lowered in _PLACEHOLDER_TOKENS:
+        return True
+    if lowered.startswith(_PLACEHOLDER_PREFIXES):
+        return True
+    # Значения вида <token> или ${BOT_TOKEN} тоже считаем заглушкой.
+    return ("<" in value and ">" in value) or "${" in value
+
 
 def create_dispatcher() -> Dispatcher:
     dp = Dispatcher(storage=MemoryStorage())
@@ -26,11 +53,12 @@ def create_dispatcher() -> Dispatcher:
 
 async def main() -> None:
     config = get_config()
-    if not config.bot_token:
-        print("BOT_TOKEN не задан в .env — Telegram-бот не запущен.")
+    if is_placeholder_token(config.bot_token):
+        # Корректный выход с кодом 0, чтобы Docker (restart: on-failure) не перезапускал контейнер.
+        logger.info("Telegram bot disabled: BOT_TOKEN not set")
         return
     if not config.bot_api_secret:
-        print("BOT_API_SECRET не задан в .env — запросы к backend будут отклонены.")
+        logger.warning("Telegram bot disabled: BOT_API_SECRET not set")
         return
 
     bot = Bot(

@@ -4,21 +4,14 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
+      # Контейнерные оверрайды путей и адресов (перекрывают значения из .env).
       DATABASE_URL: sqlite+aiosqlite:////app/data/partyquiz.db
       MEDIA_DIR: /app/data/media
       SEED_DIR: /app/seeds
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost}
-      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
-      BOT_API_SECRET: ${BOT_API_SECRET:-}
-      BOT_TOKEN: ${BOT_TOKEN:-}
-      BOT_USERNAME: ${BOT_USERNAME:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
-      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
-      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
-      MAX_SIQ_UNPACKED_MB: ${MAX_SIQ_UNPACKED_MB:-200}
-      MAX_SIQ_FILES: ${MAX_SIQ_FILES:-500}
     volumes:
       - ./data:/app/data
     expose:
@@ -50,12 +43,12 @@ services:
       context: .
       dockerfile: bot/Dockerfile
     restart: on-failure
+    env_file:
+      - .env
     environment:
+      # Внутри сети Compose backend доступен по имени сервиса, а не по 127.0.0.1.
       BACKEND_BASE_URL: http://backend:8000
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost}
-      BOT_TOKEN: ${BOT_TOKEN:-}
-      BOT_USERNAME: ${BOT_USERNAME:-}
-      BOT_API_SECRET: ${BOT_API_SECRET:-}
     depends_on:
       backend:
         condition: service_healthy

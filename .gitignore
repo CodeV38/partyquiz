@@ -5,18 +5,17 @@
 
 # Python
 __pycache__/
+*pycache*/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .venv/
-backend/.venv/
-bot/.venv/
 
 # Node
 node_modules/
-frontend/dist/
+dist/
 frontend/.vite/
 npm-debug.log*
 
@@ -24,7 +23,7 @@ npm-debug.log*
 data/*.db
 data/*.db-*
 data/*.sqlite*
-data/media/*
+data/media/
 !data/media/.gitkeep
 
 # Резервные копии

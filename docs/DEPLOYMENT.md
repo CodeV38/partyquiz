@@ -2,7 +2,7 @@
 
 ## Локальный запуск
 
-1. Скопируйте `.env.example` в `.env`, при необходимости заполните `BOT_API_SECRET`, `BOT_TOKEN`, `BOT_USERNAME`, `ADMIN_TOKEN`.
+1. Скопируйте `.env.example` в `.env`, при необходимости заполните `BOT_API_SECRET`, `BOT_TOKEN`, `BOT_USERNAME`, `ADMIN_TOKEN`, а для ИИ — `LLM_API_KEY` (и опционально `LLM_FALLBACK_*`). Без `LLM_API_KEY` игра работает без ИИ: AI-генератор паков вернёт ошибку 400, а личный раунд соберёт дистракторы локально.
 2. Backend:
    ```bash
    cd backend
@@ -27,11 +27,15 @@
 
 ## Docker Compose
 
-1. Создайте `.env` из `.env.example` (можно не создавать для локального теста — подставятся значения по умолчанию). Для продакшена обязательно задайте `ADMIN_TOKEN`, `BOT_API_SECRET`, `FRONTEND_BASE_URL=https://quiz.example.com`, при необходимости `BOT_TOKEN`/`BOT_USERNAME`.
+1. Создайте `.env` из `.env.example` — он обязателен для `docker compose` (сервисы `backend` и `bot` читают его через `env_file`). Для локального Docker укажите `FRONTEND_BASE_URL=http://localhost` (или `http://<IP-ноутбука>` для игры по Wi-Fi), для продакшена — `ADMIN_TOKEN`, `BOT_API_SECRET`, `FRONTEND_BASE_URL=https://quiz.example.com`, при необходимости `BOT_TOKEN`/`BOT_USERNAME` и `LLM_API_KEY`.
 2. Соберите и запустите:
    ```bash
    docker compose up --build -d
    # если 80-й порт занят: HTTP_PORT=8080 docker compose up --build -d
+   ```
+   После изменения `.env` пересоздайте контейнеры, чтобы они подхватили новые значения:
+   ```bash
+   docker compose up -d --force-recreate
    ```
 3. Проверьте: `curl http://localhost/api/config` и `docker compose ps` (backend должен быть `healthy`).
 
@@ -64,6 +68,8 @@
 ## Переменные окружения
 
 См. `.env.example`. Секреты не хранятся в репозитории. Для продакшена обязательно задайте `ADMIN_TOKEN`, `BOT_API_SECRET`, `BOT_TOKEN`. В Docker Compose переменные `DATABASE_URL`, `MEDIA_DIR`, `SEED_DIR` и `BACKEND_BASE_URL` для бота подставляются автоматически под контейнерную сеть.
+
+LLM (опционально): `LLM_BASE_URL` (по умолчанию `https://api.deepseek.com`), `LLM_API_KEY`, `LLM_MODEL` (по умолчанию `deepseek-flash`), `LLM_THINKING=false` (отключает рассуждения, включает JSON-режим). Резервная LLM задаётся `LLM_FALLBACK_API_KEY` и опционально `LLM_FALLBACK_BASE_URL`/`LLM_FALLBACK_MODEL` (например, OpenRouter `https://openrouter.ai/api/v1` + `openrouter/free`). Цепочка: основная LLM → резервная LLM → локальный словарь и ответы других участников.
 
 ## Проверка после деплоя
 

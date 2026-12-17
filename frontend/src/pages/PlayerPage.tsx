@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock3,
+  Coins,
   Crown,
   LogIn,
   Sparkles,
@@ -53,6 +54,7 @@ export function PlayerPage() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const [bindBanner, setBindBanner] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [wagerInput, setWagerInput] = useState(0);
   const [sound, setSound] = useState(soundEnabled());
   const bindHandledRef = useRef(false);
 
@@ -100,6 +102,16 @@ export function PlayerPage() {
   const questionInstance = state?.question?.instance_id || null;
   useEffect(() => {
     setSelectedIndex(null);
+    // Для «Ва-банка» ползунок стартует с максимальной ставки (весь баланс).
+    if (state?.phase === "QUESTION_PREVIEW" && state.question?.is_wager) {
+      const me = state.players.find((p) => p.id === stored?.player_id);
+      const balance = Math.max(0, me?.score ?? 0);
+      const existing = state.wager?.my_amount;
+      setWagerInput(existing !== null && existing !== undefined ? Math.min(balance, Math.max(0, existing)) : balance);
+    } else {
+      setWagerInput(0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [questionInstance]);
 
   useEffect(() => {
@@ -166,6 +178,15 @@ export function PlayerPage() {
     navigator.vibrate?.([30, 40, 60]);
     playBuzz();
     send({ type: "press_buzzer", question_instance_id: state.question.instance_id });
+  };
+
+  const sendWager = (amount: number) => {
+    if (!state?.question?.instance_id || !state.can.wager) return;
+    const balance = Math.max(0, state.players.find((p) => p.id === stored?.player_id)?.score ?? 0);
+    const value = Math.max(0, Math.min(balance, Math.round(Number.isFinite(amount) ? amount : 0)));
+    navigator.vibrate?.(20);
+    playSelect();
+    send({ type: "submit_wager", question_instance_id: state.question.instance_id, amount: value });
   };
 
   if (!roomCode) {
@@ -279,6 +300,10 @@ export function PlayerPage() {
   const winnerIsMe = Boolean(state && state.buzzer.winner_id === myId);
   const iAmObserver = Boolean(state?.can.is_observer);
   const canSaveSound = true;
+  const myBalance = Math.max(0, myPlayer?.score ?? 0);
+  const wagerValue = Math.max(0, Math.min(myBalance, Math.round(wagerInput || 0)));
+  const myWager = state?.wager.my_amount ?? null;
+  const wagerChanged = myWager === null || myWager !== wagerValue;
 
   return (
     <main className="relative mx-auto flex min-h-[100dvh] w-full max-w-md flex-col overflow-x-hidden px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
@@ -379,7 +404,161 @@ export function PlayerPage() {
             </GlassCard>
           )}
 
-          {phase === "QUESTION_PREVIEW" && question && (
+          {phase === "QUESTION_PREVIEW" && question && question.is_wager && (
+            <GlassCard className="flex flex-1 flex-col p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Badge tone="gold">
+                  <Coins className="h-3.5 w-3.5" /> Ва-банк
+                </Badge>
+                <span className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
+                  Вопрос {question.number} из {question.total}
+                </span>
+              </div>
+
+              <div className="mt-4 text-center">
+                <div className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Тема вопроса</div>
+                <div className="mt-2 inline-flex max-w-full rounded-2xl border border-amber-300/25 bg-amber-400/10 px-4 py-2 font-display text-lg font-bold leading-snug text-amber-50 [overflow-wrap:anywhere]">
+                  {question.round_title || categoryLabel(question.round_category || "") || "На удачу"}
+                </div>
+              </div>
+
+              {question.is_personal && (
+                <div className="gold-violet mt-4 w-full rounded-2xl border p-3 text-center">
+                  <div className="flex items-center justify-center gap-2 font-display text-sm font-bold text-yellow-100">
+                    <Sparkles className="h-4 w-4" /> Личный раунд
+                  </div>
+                  <div className="mt-1 text-xs text-yellow-100/75">Герой вопроса: {question.target_display_name}</div>
+                </div>
+              )}
+
+              {iAmObserver ? (
+                <div className="mt-5 rounded-2xl border border-yellow-300/30 bg-yellow-300/10 p-4 text-center text-sm leading-relaxed text-yellow-100">
+                  Это вопрос про тебя — сегодня ты наблюдатель и ставку не делаешь. Болей за остальных!
+                </div>
+              ) : !state.can.wager ? (
+                <div className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-4 text-center text-sm leading-relaxed text-slate-300">
+                  Ставки на этот вопрос уже не принимаются. Дождись показа вопроса.
+                </div>
+              ) : (
+                <>
+                  <p className="mt-4 text-center text-sm leading-relaxed text-slate-300">
+                    Ты пока не видишь вопрос. Поставь часть очков: <b className="text-emerald-200">верный ответ прибавит</b>{" "}
+                    ставку к счёту, <b className="text-rose-200">неверный — вычтет</b> её.
+                  </p>
+
+                  <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Твой баланс</span>
+                      <span className="font-display text-lg font-extrabold text-white">{formatScore(myBalance)}</span>
+                    </div>
+
+                    <div className="mt-3 text-center">
+                      <div className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Ставка</div>
+                      <div className="mt-1 font-display text-4xl font-extrabold text-amber-200">{formatScore(wagerValue)}</div>
+                    </div>
+
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(1, myBalance)}
+                      step={1}
+                      value={wagerValue}
+                      disabled={myBalance === 0}
+                      onChange={(e) => setWagerInput(Number(e.target.value))}
+                      className="mt-3 h-3 w-full cursor-pointer accent-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+                      aria-label="Сумма ставки"
+                    />
+
+                    <div className="mt-3 flex items-center gap-2">
+                      <label className="text-xs font-semibold text-slate-400" htmlFor="wager-amount">
+                        Ввести
+                      </label>
+                      <input
+                        id="wager-amount"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={myBalance}
+                        step={1}
+                        value={wagerValue}
+                        disabled={myBalance === 0}
+                        onChange={(e) => {
+                          const next = Number(e.target.value);
+                          setWagerInput(Number.isFinite(next) ? Math.max(0, Math.min(myBalance, Math.round(next))) : 0);
+                        }}
+                        className="min-h-[48px] w-28 rounded-xl border border-white/10 bg-slate-950/50 px-3 text-center font-display text-base font-bold text-white outline-none focus:border-amber-400/60 disabled:opacity-50"
+                      />
+                      <span className="text-xs text-slate-400">из {formatScore(myBalance)}</span>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        disabled={myBalance === 0}
+                        onClick={() => setWagerInput(0)}
+                        className="min-h-[48px] rounded-xl border border-white/10 bg-white/5 px-2 text-xs font-bold text-slate-200 transition active:scale-[0.98] disabled:opacity-40"
+                      >
+                        Ноль
+                      </button>
+                      <button
+                        type="button"
+                        disabled={myBalance === 0}
+                        onClick={() => setWagerInput(Math.floor(myBalance / 2))}
+                        className="min-h-[48px] rounded-xl border border-white/10 bg-white/5 px-2 text-xs font-bold text-slate-200 transition active:scale-[0.98] disabled:opacity-40"
+                      >
+                        Половина
+                      </button>
+                      <button
+                        type="button"
+                        disabled={myBalance === 0}
+                        onClick={() => setWagerInput(myBalance)}
+                        className="min-h-[48px] rounded-xl border border-amber-300/30 bg-amber-400/15 px-2 text-xs font-bold text-amber-100 transition active:scale-[0.98] disabled:opacity-40"
+                      >
+                        Всё
+                      </button>
+                    </div>
+
+                    {myBalance === 0 && (
+                      <div className="mt-3 rounded-xl border border-white/10 bg-slate-950/40 px-3 py-2 text-xs leading-relaxed text-slate-400">
+                        На счету 0 очков — доступна только ставка 0. Риска нет, но и прибавки тоже.
+                      </div>
+                    )}
+                  </div>
+
+                  {myWager !== null && (
+                    <div
+                      className={cn(
+                        "mt-3 flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold",
+                        wagerChanged
+                          ? "border-amber-300/25 bg-amber-400/10 text-amber-100"
+                          : "border-emerald-300/30 bg-emerald-500/10 text-emerald-200",
+                      )}
+                    >
+                      {!wagerChanged && <CheckCircle2 className="h-4 w-4 shrink-0" />}
+                      {wagerChanged
+                        ? `Подтверждено: ${formatScore(myWager)}. Нажми, чтобы обновить ставку.`
+                        : `Ставка ${formatScore(myWager)} принята. Можно изменить до показа вопроса.`}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={!wagerChanged}
+                    onClick={() => sendWager(wagerValue)}
+                    className="mt-3 flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 px-5 py-4 font-display text-base font-bold text-slate-950 shadow-[0_0_28px_rgba(245,158,11,0.3)] transition hover:brightness-105 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Coins className="h-5 w-5" />
+                    {myWager === null ? "Подтвердить ставку" : wagerChanged ? "Обновить ставку" : "Ставка подтверждена"}
+                  </button>
+                  <p className="mt-3 text-center text-xs text-slate-500">
+                    После показа вопроса ставку изменить будет нельзя.
+                  </p>
+                </>
+              )}
+            </GlassCard>
+          )}
+
+          {phase === "QUESTION_PREVIEW" && question && !question.is_wager && (
             <GlassCard className="flex flex-1 flex-col items-center justify-center p-6 text-center">
               <Badge tone="blue">{question.round_title || categoryLabel(question.round_category || "")}</Badge>
               <div className="mt-4 text-xs font-semibold uppercase tracking-widest text-slate-400">
@@ -393,7 +572,7 @@ export function PlayerPage() {
                   <div className="mt-1 text-xs text-yellow-100/75">Герой вопроса: {question.target_display_name}</div>
                 </div>
               )}
-              <h1 className="mt-4 font-display text-2xl font-bold leading-snug text-white [overflow-wrap:anywhere]">{question.text}</h1>
+              <h1 className="mt-4 font-display text-2xl font-bold leading-snug text-white [overflow-wrap:anywhere]">{question.text || "—"}</h1>
               <p className="mt-5 text-sm text-slate-400">Приготовься — ведущий вот-вот запустит таймер.</p>
             </GlassCard>
           )}
@@ -421,9 +600,20 @@ export function PlayerPage() {
 
               <div className="text-center">
                 <div className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
-                  {question.number} / {question.total} · {question.points} баллов
+                  {question.number} / {question.total} ·{" "}
+                  {question.is_wager ? "Ва-банк" : `${question.points} баллов`}
                 </div>
-                <h1 className="mt-2 font-display text-xl font-bold leading-snug text-white [overflow-wrap:anywhere]">{question.text}</h1>
+                {question.is_wager && phase !== "REVEAL" && (
+                  <div className="mx-auto mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber-300/30 bg-amber-400/15 px-3 py-1 text-xs font-bold text-amber-100">
+                    <Coins className="h-3.5 w-3.5" />
+                    {myWager !== null && myWager !== undefined
+                      ? `Твоя ставка: ${formatScore(myWager)}`
+                      : "Ты не сделал ставку — вопрос не принесёт очков"}
+                  </div>
+                )}
+                <h1 className="mt-2 font-display text-xl font-bold leading-snug text-white [overflow-wrap:anywhere]">
+                  {question.text || "—"}
+                </h1>
               </div>
 
               {question.media_type === "image" && question.media_url && (
@@ -531,13 +721,40 @@ export function PlayerPage() {
                           {myResult.is_correct ? <CheckCircle2 className="h-5 w-5 text-emerald-300" /> : <XCircle className="h-5 w-5 text-rose-300" />}
                           {myResult.is_correct ? "Верно!" : "Неверно"}
                         </div>
-                        <div className="mt-1 text-sm text-slate-300">
-                          {myResult.is_correct ? `+${formatScore(myResult.points_awarded)} баллов` : "В следующий раз получится"}
-                        </div>
+                        {question.is_wager ? (
+                          <div className="mt-1 text-sm text-slate-300">
+                            {myResult.wager_amount !== null && myResult.wager_amount !== undefined && (
+                              <div className="text-xs text-amber-200/85">Ставка: {formatScore(myResult.wager_amount)}</div>
+                            )}
+                            <div
+                              className={cn(
+                                "mt-0.5 font-display text-base font-bold",
+                                myResult.points_awarded > 0
+                                  ? "text-emerald-300"
+                                  : myResult.points_awarded < 0
+                                    ? "text-rose-300"
+                                    : "text-slate-300",
+                              )}
+                            >
+                              {myResult.points_awarded > 0
+                                ? `+${formatScore(myResult.points_awarded)} к счёту`
+                                : myResult.points_awarded < 0
+                                  ? `−${formatScore(Math.abs(myResult.points_awarded))} со счёта`
+                                  : "Ставка 0 — счёт не изменился"}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mt-1 text-sm text-slate-300">
+                            {myResult.is_correct ? `+${formatScore(myResult.points_awarded)} баллов` : "В следующий раз получится"}
+                          </div>
+                        )}
                       </>
                     ) : (
                       <div className="flex items-center justify-center gap-2 text-sm text-slate-300">
-                        <Clock3 className="h-4 w-4" /> Ты не успел ответить на этот вопрос
+                        <Clock3 className="h-4 w-4" />
+                        {question.is_wager
+                          ? "Ты не ответил на вопрос — ставка не сыграла"
+                          : "Ты не успел ответить на этот вопрос"}
                       </div>
                     )}
                   </div>

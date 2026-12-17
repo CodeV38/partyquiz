@@ -124,6 +124,11 @@ async def game_socket(
                     instance_id = str(data.get("question_instance_id") or "")
                     option_index = data.get("selected_option_index")
                     await engine.submit_answer(code, player_id, instance_id, option_index)  # type: ignore[arg-type]
+                elif role == "player" and msg_type == "submit_wager":
+                    if player_id is None:
+                        raise GameError("Игрок не определён")
+                    instance_id = str(data.get("question_instance_id") or "")
+                    await engine.submit_wager(code, player_id, instance_id, data.get("amount"))
                 elif role == "player" and msg_type == "press_buzzer":
                     if player_id is None:
                         raise GameError("Игрок не определён")

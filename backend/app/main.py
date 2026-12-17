@@ -29,7 +29,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="PartyQuiz API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="PartyQuiz API", version="1.1.0", lifespan=lifespan)
 
 # В локальной сети фронтенд может открываться по IP ноутбука, поэтому CORS открыт.
 # В продакшене фронтенд и API обычно раздаются с одного домена через reverse proxy.

@@ -130,6 +130,7 @@ class BankQuestionBase(BaseModel):
     options: list[str] | None = None
     correct_option_index: int | None = None
     correct_answer_text: str | None = None
+    is_wager: bool = False
 
     @field_validator("options")
     @classmethod
@@ -154,6 +155,8 @@ class BankQuestionBase(BaseModel):
                 raise ValueError("correct_option_index должен быть от 0 до 3")
         elif self.question_type == "buzzer" and not (self.correct_answer_text or self.options):
             raise ValueError("Для buzzer-вопроса нужен correct_answer_text")
+        if self.is_wager and self.question_type == "buzzer":
+            raise ValueError("Финальная ставка «Ва-банк» доступна только для вопросов с выбором ответа")
         return self
 
 
@@ -172,6 +175,7 @@ class BankQuestionUpdate(BaseModel):
     options: list[str] | None = None
     correct_option_index: int | None = None
     correct_answer_text: str | None = None
+    is_wager: bool | None = None
 
 
 class BankQuestionOut(BaseModel):
@@ -186,6 +190,7 @@ class BankQuestionOut(BaseModel):
     options: list[str] | None = None
     correct_option_index: int | None = None
     correct_answer_text: str | None = None
+    is_wager: bool = False
     source: str
     times_played: int = 0
     last_played_at: datetime | None = None
@@ -270,6 +275,54 @@ class BindInfoOut(BaseModel):
     display_name: str | None = None
     room_code: str = ""
     room_title: str = ""
+
+
+class SurveyPublicQuestionOut(BaseModel):
+    id: int
+    slug: str
+    prompt_for_bot: str
+    category: str
+
+
+class SurveyAnswerOut(BaseModel):
+    survey_question_id: int
+    answer_text: str
+
+
+class SurveyPublicOut(BaseModel):
+    room_code: str
+    room_title: str
+    status: str
+    phase: str
+    questions: list[SurveyPublicQuestionOut] = []
+    existing_display_name: str | None = None
+    existing_answers: list[SurveyAnswerOut] = []
+
+
+class SurveyAnswerIn(BaseModel):
+    survey_question_id: int
+    answer_text: str = Field(min_length=1, max_length=500)
+
+
+class SurveySubmissionRequest(BaseModel):
+    client_id: str = Field(min_length=1, max_length=128)
+    display_name: str = Field(min_length=1, max_length=80)
+    answers: list[SurveyAnswerIn] = Field(min_length=1)
+
+    @field_validator("client_id", "display_name")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("Поле не может быть пустым")
+        return cleaned
+
+
+class SurveySubmissionOut(BaseModel):
+    status: str = "saved"
+    room_code: str
+    display_name: str
+    responses_count: int
 
 
 class ConfigOut(BaseModel):

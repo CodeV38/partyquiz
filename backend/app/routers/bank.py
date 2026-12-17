@@ -59,6 +59,7 @@ def _bank_out(q: QuestionBank) -> BankQuestionOut:
         options=q.options_json,
         correct_option_index=q.correct_option_index,
         correct_answer_text=q.correct_answer_text,
+        is_wager=bool(q.is_wager),
         source=q.source,
         times_played=q.times_played,
         last_played_at=q.last_played_at,
@@ -149,6 +150,7 @@ async def create_question(payload: BankQuestionCreate, session: AsyncSession = D
         correct_option_index=payload.correct_option_index,
         correct_answer_text=payload.correct_answer_text
         or (payload.options[payload.correct_option_index] if payload.options and payload.correct_option_index is not None else None),
+        is_wager=payload.is_wager,
         source="manual",
         times_played=0,
     )
@@ -177,6 +179,7 @@ async def update_question(
         "options": question.options_json,
         "correct_option_index": question.correct_option_index,
         "correct_answer_text": question.correct_answer_text,
+        "is_wager": bool(question.is_wager),
     }
     merged.update(changes)
     try:
@@ -193,6 +196,7 @@ async def update_question(
         "media_url",
         "correct_option_index",
         "correct_answer_text",
+        "is_wager",
     ):
         setattr(question, field_name, validated[field_name])
     question.options_json = validated["options"]
@@ -220,6 +224,7 @@ class BankQuestionBaseAdapter:
             "correct_option_index": model.correct_option_index,
             "correct_answer_text": model.correct_answer_text
             or (model.options[model.correct_option_index] if model.options and model.correct_option_index is not None else None),
+            "is_wager": model.is_wager,
         }
 
 
@@ -284,6 +289,7 @@ async def _bulk_insert(session: AsyncSession, items: list[dict], default_source:
                 options_json=item.get("options"),
                 correct_option_index=item.get("correct_option_index"),
                 correct_answer_text=item.get("correct_answer_text"),
+                is_wager=bool(item.get("is_wager", False)),
                 source=item.get("source") or default_source,
                 times_played=0,
             )

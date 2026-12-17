@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import confetti from "canvas-confetti";
-import { Crown, Gamepad2, Pause, Sparkles, Trophy, Users, Wifi, WifiOff } from "lucide-react";
+import { Coins, Crown, Gamepad2, Pause, Sparkles, Trophy, Users, Wifi, WifiOff } from "lucide-react";
 import { api } from "../api";
 import { useGameSocket } from "../hooks/useGameSocket";
 import { ANSWER_META, AnswerButton } from "../components/ui/AnswerButton";
@@ -52,6 +52,7 @@ export function ScreenPage() {
   }, [state?.phase]);
 
   const playUrl = useMemo(() => `${window.location.origin}/play/${roomCode}`, [roomCode]);
+  const surveyUrl = useMemo(() => `${window.location.origin}/survey/${roomCode}`, [roomCode]);
   const botUsername = config?.bot_username || "";
   const botUrl = botUsername ? `https://t.me/${botUsername}?start=room_${roomCode}` : "";
 
@@ -86,7 +87,7 @@ export function ScreenPage() {
           className="relative flex min-h-0 flex-1 flex-col"
         >
           {state.phase === "LOBBY" && (
-            <LobbyView state={state} roomCode={roomCode} playUrl={playUrl} botUrl={botUrl} />
+            <LobbyView state={state} roomCode={roomCode} playUrl={playUrl} surveyUrl={surveyUrl} botUrl={botUrl} />
           )}
           {QUESTION_PHASES.has(state.phase) && state.question && (
             <QuestionView state={state} />
@@ -161,7 +162,19 @@ function ScreenHeader({ state, status }: { state: GameState; status: string }) {
   );
 }
 
-function LobbyView({ state, roomCode, playUrl, botUrl }: { state: GameState; roomCode: string; playUrl: string; botUrl: string }) {
+function LobbyView({
+  state,
+  roomCode,
+  playUrl,
+  surveyUrl,
+  botUrl,
+}: {
+  state: GameState;
+  roomCode: string;
+  playUrl: string;
+  surveyUrl: string;
+  botUrl: string;
+}) {
   const totalQuestions = state.rounds.reduce((sum, round) => sum + round.questions_count, 0);
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[1.05fr_0.95fr] items-center gap-8">
@@ -230,11 +243,7 @@ function LobbyView({ state, roomCode, playUrl, botUrl }: { state: GameState; roo
         {botUrl ? (
           <QrCard value={botUrl} label="Заполнить анкету" hint="Личный раунд через Telegram-бота" size={205} />
         ) : (
-          <div className="flex h-[300px] w-[240px] flex-col items-center justify-center rounded-3xl border border-dashed border-white/15 bg-white/5 p-5 text-center">
-            <div className="text-4xl">🤖</div>
-            <div className="mt-3 font-display text-sm font-bold text-white">Telegram-бот не настроен</div>
-            <div className="mt-1 text-xs text-slate-400">Укажите BOT_USERNAME в .env, чтобы включить личный раунд</div>
-          </div>
+          <QrCard value={surveyUrl} label="Заполнить анкету" hint="Веб-анкета в браузере — без Telegram" size={205} />
         )}
       </motion.div>
     </div>
@@ -244,6 +253,11 @@ function LobbyView({ state, roomCode, playUrl, botUrl }: { state: GameState; roo
 function QuestionView({ state }: { state: GameState }) {
   const question = state.question!;
   const isBuzzer = question.question_type === "buzzer";
+  const isWager = question.is_wager;
+  // В «Ва-банке» до старта вопроса экран видит только тему и счётчик ставок.
+  const hiddenWager = isWager && state.phase === "QUESTION_PREVIEW";
+  const wagerTheme = question.round_title || categoryLabel(question.round_category || "") || "На удачу";
+  const wagerProgress = state.wager.total > 0 ? Math.min(100, (state.wager.submitted_count / state.wager.total) * 100) : 0;
   const revealed = state.phase === "REVEAL";
   const showMediaAutoPlay = state.phase === "ANSWERING";
   const totalMs = question.time_limit_sec * 1000;
@@ -256,7 +270,13 @@ function QuestionView({ state }: { state: GameState }) {
         <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-200">
           Вопрос {question.number} из {question.total}
           <span className="text-slate-500">·</span>
-          <span className="text-cyan-200">{question.points} баллов</span>
+          {isWager ? (
+            <span className="flex items-center gap-1.5 text-amber-200">
+              <Coins className="h-4 w-4" /> Ва-банк
+            </span>
+          ) : (
+            <span className="text-cyan-200">{question.points} баллов</span>
+          )}
         </div>
         {timerPhase ? (
           <div className="flex-1">
@@ -279,7 +299,8 @@ function QuestionView({ state }: { state: GameState }) {
             />
           </div>
         )}
-        {state.phase === "QUESTION_PREVIEW" && <Badge tone="amber">Готовимся</Badge>}
+        {hiddenWager && <Badge tone="gold">Ва-банк · ставки</Badge>}
+        {state.phase === "QUESTION_PREVIEW" && !isWager && <Badge tone="amber">Готовимся</Badge>}
         {state.phase === "REVEAL" && <Badge tone="green">Правильный ответ</Badge>}
         {state.phase === "PAUSED" && (
           <Badge tone="amber">
@@ -308,13 +329,23 @@ function QuestionView({ state }: { state: GameState }) {
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
               <div className="mb-1 text-xs font-semibold uppercase tracking-widest text-cyan-200/80">
-                {categoryLabel(question.round_category || "")} · {isBuzzer ? "Кто быстрее?" : question.question_type === "speed_choice" ? "На скорость" : "Выбери ответ"}
+                {hiddenWager
+                  ? `Ва-банк · тема вопроса`
+                  : `${categoryLabel(question.round_category || "")} · ${
+                      isWager
+                        ? "Ва-банк · финальная ставка"
+                        : isBuzzer
+                          ? "Кто быстрее?"
+                          : question.question_type === "speed_choice"
+                            ? "На скорость"
+                            : "Выбери ответ"
+                    }`}
               </div>
               <h1 className="font-display text-[clamp(1.6rem,2.9vw,2.9rem)] font-bold leading-tight text-white [overflow-wrap:anywhere]">
-                {question.text}
+                {hiddenWager ? `Тема: ${wagerTheme}` : question.text || "—"}
               </h1>
             </div>
-            {question.media_type !== "none" && question.media_url && (
+            {!hiddenWager && question.media_type !== "none" && question.media_url && (
               <div className="w-[30%] max-w-sm shrink-0">
                 <MediaPlayer
                   mediaType={question.media_type}
@@ -327,7 +358,39 @@ function QuestionView({ state }: { state: GameState }) {
           </div>
         </div>
 
-        {isBuzzer ? (
+        {hiddenWager ? (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="w-full max-w-4xl rounded-[2rem] border border-amber-300/35 bg-amber-400/10 p-8 text-center"
+            >
+              <div className="text-5xl">💰</div>
+              <div className="mt-3 text-sm font-semibold uppercase tracking-[0.3em] text-amber-200">Ва-банк</div>
+              <div className="mt-2 font-display text-[clamp(1.8rem,3.6vw,3.4rem)] font-extrabold leading-tight text-white">
+                Игроки делают ставки
+              </div>
+              <div className="mt-3 text-lg text-slate-200">
+                До показа вопроса все видят только тему. Верный ответ прибавит ставку, неверный — вычтет.
+              </div>
+              <div className="mx-auto mt-6 max-w-xl">
+                <div className="flex items-center justify-between text-sm font-semibold text-amber-100">
+                  <span>Ставки сделали</span>
+                  <span className="font-display text-xl">
+                    {state.wager.submitted_count} / {state.wager.total}
+                  </span>
+                </div>
+                <div className="mt-2 h-3 overflow-hidden rounded-full bg-white/10">
+                  <motion.div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500"
+                    animate={{ width: `${wagerProgress}%` }}
+                    transition={{ duration: 0.35 }}
+                  />
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        ) : isBuzzer ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center">
             {state.phase === "BUZZER_LOCKED" || revealed ? (
               <motion.div
@@ -402,10 +465,23 @@ function QuestionView({ state }: { state: GameState }) {
               key={`${result.player_id}-${result.team_id ?? 0}`}
               className={cn(
                 "rounded-full border px-2.5 py-1 text-xs font-semibold",
-                result.is_correct ? "border-emerald-300/35 bg-emerald-500/15 text-emerald-100" : "border-white/10 bg-slate-900/70 text-slate-300",
+                result.points_awarded > 0
+                  ? "border-emerald-300/35 bg-emerald-500/15 text-emerald-100"
+                  : result.points_awarded < 0
+                    ? "border-rose-400/35 bg-rose-500/15 text-rose-100"
+                    : "border-white/10 bg-slate-900/70 text-slate-300",
               )}
             >
-              {result.team_name || result.player_name}: {result.is_correct ? `+${formatScore(result.points_awarded)}` : "мимо"}
+              {result.team_name || result.player_name}:{" "}
+              {question.is_wager
+                ? result.points_awarded > 0
+                  ? `+${formatScore(result.points_awarded)}`
+                  : result.points_awarded < 0
+                    ? `−${formatScore(Math.abs(result.points_awarded))}`
+                    : "0"
+                : result.is_correct
+                  ? `+${formatScore(result.points_awarded)}`
+                  : "мимо"}
             </span>
           ))}
         </div>

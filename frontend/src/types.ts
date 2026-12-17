@@ -5,19 +5,42 @@ export interface QuestionPayload {
   instance_id: string | null;
   number: number;
   total: number;
-  text: string;
+  text: string | null;
   question_type: "multiple_choice" | "speed_choice" | "buzzer" | string;
   media_type: "none" | "image" | "audio" | string;
   media_url: string | null;
   options: string[] | null;
   time_limit_sec: number;
   points: number;
+  is_wager: boolean;
+  hidden: boolean;
   target_display_name: string | null;
   is_personal: boolean;
   round_title: string | null;
   round_category: string | null;
   correct_option_index: number | null;
   correct_answer_text: string | null;
+}
+
+export interface WagerPayload {
+  is_wager: boolean;
+  can_wager: boolean;
+  submitted_count: number;
+  total: number;
+  my_amount: number | null;
+  submitted_player_ids: number[];
+}
+
+export interface AwardEntry {
+  key: string;
+  title: string;
+  emoji: string;
+  player_id: number;
+  player_name: string;
+  team_name: string | null;
+  value: number;
+  value_label: string;
+  detail: string;
 }
 
 export interface TimerPayload {
@@ -70,6 +93,7 @@ export interface ResultEntry {
   selected_option_index: number | null;
   is_correct: boolean;
   points_awarded: number;
+  wager_amount: number | null;
   reaction_ms: number | null;
 }
 
@@ -95,9 +119,12 @@ export interface GameState {
   answered_player_ids: number[];
   answered_team_ids: number[];
   results: ResultEntry[] | null;
+  wager: WagerPayload;
+  awards: AwardEntry[];
   can: {
     answer: boolean;
     buzz: boolean;
+    wager: boolean;
     is_observer: boolean;
     host: boolean;
     already_answered: boolean;
@@ -179,6 +206,7 @@ export interface BankQuestion {
   options: string[] | null;
   correct_option_index: number | null;
   correct_answer_text: string | null;
+  is_wager: boolean;
   source: string;
   times_played: number;
   last_played_at: string | null;
@@ -203,6 +231,36 @@ export interface BankQuestionInput {
   options?: string[] | null;
   correct_option_index?: number | null;
   correct_answer_text?: string | null;
+  is_wager?: boolean;
+}
+
+export interface SurveyPublicQuestion {
+  id: number;
+  slug: string;
+  prompt_for_bot: string;
+  category: string;
+}
+
+export interface SurveyAnswer {
+  survey_question_id: number;
+  answer_text: string;
+}
+
+export interface SurveyPublicInfo {
+  room_code: string;
+  room_title: string;
+  status: string;
+  phase: string;
+  questions: SurveyPublicQuestion[];
+  existing_display_name: string | null;
+  existing_answers: SurveyAnswer[];
+}
+
+export interface SurveySubmitResult {
+  status: string;
+  room_code: string;
+  display_name: string;
+  responses_count: number;
 }
 
 export interface MusicItem {

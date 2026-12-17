@@ -1,10 +1,11 @@
 """REST API комнат, игроков, команд, раундов и личного раунда."""
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -34,6 +35,11 @@ from app.schemas import (
     RoomCreated,
     RoomOut,
     RoundBuilt,
+    SurveyAnswerOut,
+    SurveyPublicOut,
+    SurveyPublicQuestionOut,
+    SurveySubmissionOut,
+    SurveySubmissionRequest,
 )
 from app.services.question_generator import generate_personal_questions_with_ai
 from app.utils import generate_room_code, generate_token, utcnow
@@ -100,6 +106,8 @@ async def serialize_room(session: AsyncSession, room: Room) -> RoomOut:
         )
     ).all()
     linked_by_tg = {p.telegram_user_id: p.id for p in players if p.telegram_user_id is not None}
+    # Для веб-анкет (отрицательный синтетический id) связываем статус с игроком по имени.
+    linked_by_name = {p.name.casefold(): p.id for p in players}
 
     return RoomOut(
         code=room.code,
@@ -136,7 +144,11 @@ async def serialize_room(session: AsyncSession, room: Room) -> RoomOut:
                 "display_name": name,
                 "answered_count": int(cnt),
                 "total_questions": int(total_survey_questions),
-                "linked_player_id": linked_by_tg.get(tg_id),
+                "linked_player_id": (
+                    linked_by_tg.get(tg_id)
+                    if tg_id >= 0
+                    else linked_by_name.get(str(name or "").casefold())
+                ),
             }
             for tg_id, name, cnt in survey_rows
         ],
@@ -183,6 +195,133 @@ async def create_room(payload: RoomCreate, session: AsyncSession = Depends(get_d
 async def get_room(code: str, session: AsyncSession = Depends(get_db)) -> RoomOut:
     room = await _get_room_or_404(session, code)
     return await serialize_room(session, room)
+
+
+def _web_survey_user_id(client_id: str) -> int:
+    """Стабильный отрицательный id для веб-анкеты (не пересекается с Telegram id)."""
+    digest = hashlib.sha256(client_id.strip().encode("utf-8")).hexdigest()[:15]
+    return -(int(digest, 16) + 1)
+
+
+@router.get("/{code}/survey", response_model=SurveyPublicOut)
+async def get_web_survey(
+    code: str,
+    client_id: str | None = Query(default=None, max_length=128),
+    session: AsyncSession = Depends(get_db),
+) -> SurveyPublicOut:
+    room = await _get_room_or_404(session, code)
+    questions = list(
+        (
+            await session.execute(
+                select(SurveyQuestion)
+                .where(SurveyQuestion.is_active.is_(True))
+                .order_by(SurveyQuestion.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    existing_name: str | None = None
+    existing_answers: list[SurveyAnswerOut] = []
+    if client_id and client_id.strip():
+        web_uid = _web_survey_user_id(client_id)
+        rows = list(
+            (
+                await session.execute(
+                    select(SurveyResponse)
+                    .where(
+                        SurveyResponse.room_id == room.id,
+                        SurveyResponse.telegram_user_id == web_uid,
+                    )
+                    .order_by(SurveyResponse.survey_question_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if rows:
+            existing_name = rows[0].display_name
+            existing_answers = [
+                SurveyAnswerOut(survey_question_id=row.survey_question_id, answer_text=row.answer_text)
+                for row in rows
+            ]
+    return SurveyPublicOut(
+        room_code=room.code,
+        room_title=room.title,
+        status=room.status,
+        phase=parse_state(room)["phase"],
+        questions=[
+            SurveyPublicQuestionOut(
+                id=q.id,
+                slug=q.slug,
+                prompt_for_bot=q.prompt_for_bot,
+                category=q.category,
+            )
+            for q in questions
+        ],
+        existing_display_name=existing_name,
+        existing_answers=existing_answers,
+    )
+
+
+@router.post("/{code}/survey", response_model=SurveySubmissionOut)
+async def submit_web_survey(
+    code: str,
+    payload: SurveySubmissionRequest,
+    session: AsyncSession = Depends(get_db),
+) -> SurveySubmissionOut:
+    room = await _get_room_or_404(session, code)
+    if room.status != "lobby":
+        raise HTTPException(status_code=409, detail="Игра уже началась — анкета больше не принимается")
+
+    display_name = " ".join(payload.display_name.split())[:80]
+    if not display_name:
+        raise HTTPException(status_code=422, detail="Пустое игровое имя")
+
+    active_ids = set(
+        (
+            await session.execute(select(SurveyQuestion.id).where(SurveyQuestion.is_active.is_(True)))
+        )
+        .scalars()
+        .all()
+    )
+    # Оставляем последний ответ на каждый вопрос, игнорируя неактивные/неизвестные вопросы.
+    last_by_question: dict[int, str] = {}
+    for answer in payload.answers:
+        qid = answer.survey_question_id
+        if qid not in active_ids:
+            continue
+        text_value = " ".join(answer.answer_text.split())[:500]
+        if text_value:
+            last_by_question[qid] = text_value
+    if not last_by_question:
+        raise HTTPException(status_code=422, detail="Ответьте хотя бы на один вопрос анкеты")
+
+    web_uid = _web_survey_user_id(payload.client_id)
+    # Повторная отправка с тем же client_id заменяет прежние ответы (защита от дублей).
+    await session.execute(
+        delete(SurveyResponse).where(
+            SurveyResponse.room_id == room.id,
+            SurveyResponse.telegram_user_id == web_uid,
+        )
+    )
+    for qid, text_value in last_by_question.items():
+        session.add(
+            SurveyResponse(
+                room_id=room.id,
+                telegram_user_id=web_uid,
+                display_name=display_name,
+                survey_question_id=qid,
+                answer_text=text_value,
+            )
+        )
+    await session.commit()
+    return SurveySubmissionOut(
+        status="saved",
+        room_code=room.code,
+        display_name=display_name,
+        responses_count=len(last_by_question),
+    )
 
 
 @router.get("/{code}/bind/{token}", response_model=BindInfoOut)
@@ -354,6 +493,7 @@ def _question_from_bank(bank: QuestionBank, round_id: int, order_index: int) -> 
         correct_answer_text=bank.correct_answer_text or "",
         time_limit_sec=DEFAULT_TIME.get(qtype, 20),
         points=DEFAULT_POINTS.get(qtype, 1000),
+        is_wager=bool(bank.is_wager) and qtype in ("multiple_choice", "speed_choice"),
         order_index=order_index,
     )
 
@@ -480,6 +620,8 @@ async def generate_personal_round(
         (await session.execute(select(Player).where(Player.room_id == room.id))).scalars().all()
     )
     player_by_tg = {p.telegram_user_id: p.id for p in players if p.telegram_user_id is not None}
+    # Веб-анкеты не привязаны к Telegram, поэтому ищем игрока по имени в комнате.
+    player_by_name = {p.name.casefold(): p.id for p in players}
     existing_rounds = list(
         (await session.execute(select(Round).where(Round.room_id == room.id))).scalars().all()
     )
@@ -493,6 +635,10 @@ async def generate_personal_round(
     session.add(round_obj)
     await session.flush()
     for idx, draft in enumerate(drafts):
+        target_name = str(draft.get("target_display_name") or "")
+        target_pid = player_by_tg.get(draft.get("target_telegram_user_id"))
+        if target_pid is None:
+            target_pid = player_by_name.get(target_name.casefold())
         session.add(
             Question(
                 round_id=round_obj.id,
@@ -507,7 +653,7 @@ async def generate_personal_round(
                 time_limit_sec=20,
                 points=1200,
                 target_display_name=draft["target_display_name"],
-                target_player_id=player_by_tg.get(draft.get("target_telegram_user_id")),
+                target_player_id=target_pid,
                 order_index=idx,
             )
         )

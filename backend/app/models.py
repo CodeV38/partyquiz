@@ -41,6 +41,8 @@ class QuestionBank(Base):
     options_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     correct_option_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     correct_answer_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Финальная ставка «Ва-банк»: перед показом вопроса игроки делают ставку.
+    is_wager: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(24), index=True, default="manual")
     times_played: Mapped[int] = mapped_column(Integer, default=0)
     last_played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -174,6 +176,7 @@ class Question(Base):
     correct_answer_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     time_limit_sec: Mapped[int] = mapped_column(Integer, default=20)
     points: Mapped[int] = mapped_column(Integer, default=1000)
+    is_wager: Mapped[bool] = mapped_column(Boolean, default=False)
     target_display_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
     target_player_id: Mapped[int | None] = mapped_column(
         ForeignKey("players.id", ondelete="SET NULL"), nullable=True, index=True
@@ -194,6 +197,8 @@ class Answer(Base):
     is_correct: Mapped[bool] = mapped_column(Boolean, default=False)
     reaction_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     points_awarded: Mapped[int] = mapped_column(Integer, default=0)
+    # Размер ставки «Ва-банк» (None для обычных вопросов).
+    wager_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
     answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

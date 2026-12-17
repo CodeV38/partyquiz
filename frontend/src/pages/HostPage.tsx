@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   Check,
   ChevronRight,
+  Coins,
   Crown,
   Gamepad2,
   KeyRound,
@@ -21,6 +22,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useGameSocket } from "../hooks/useGameSocket";
+import { AwardsList } from "../components/ui/AwardsList";
 import { Badge } from "../components/ui/Badge";
 import { GlassCard } from "../components/ui/GlassCard";
 import { Leaderboard } from "../components/ui/Leaderboard";
@@ -283,10 +285,34 @@ export function HostPage() {
                 ✨ Личный раунд · герой: {question.target_display_name}
               </div>
             )}
-            <h1 className="mt-3 font-display text-2xl font-bold leading-snug text-white [overflow-wrap:anywhere]">{question.text}</h1>
+            <h1 className="mt-3 font-display text-2xl font-bold leading-snug text-white [overflow-wrap:anywhere]">{question.text || "—"}</h1>
             {question.question_type === "buzzer" && (
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-fuchsia-300/30 bg-fuchsia-500/15 px-3 py-1 text-xs font-semibold text-fuchsia-100">
                 <Zap className="h-3.5 w-3.5" /> BUZZ · {question.points} баллов
+              </div>
+            )}
+            {question.is_wager && (
+              <div className="mt-3 space-y-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 p-3">
+                <div className="flex items-center gap-2 text-sm font-bold text-amber-100">
+                  <Coins className="h-4 w-4" /> Ва-банк · финальная ставка
+                </div>
+                <p className="text-xs leading-relaxed text-amber-50/80">
+                  Игроки пока видят только тему и делают ставки. Верный ответ прибавит ставку к счёту, неверный — вычтет её.
+                </p>
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-amber-100">
+                  <span>Ставки сделали</span>
+                  <span className="font-display text-sm">
+                    {state.wager.submitted_count} / {state.wager.total}
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all"
+                    style={{
+                      width: `${state.wager.total > 0 ? Math.min(100, (state.wager.submitted_count / state.wager.total) * 100) : 0}%`,
+                    }}
+                  />
+                </div>
               </div>
             )}
           </GlassCard>
@@ -380,6 +406,11 @@ export function HostPage() {
                     <Zap className="h-4 w-4" /> Ждём, кто первым нажмёт BUZZ...
                   </div>
                 )}
+                {question.is_wager && (
+                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
+                    <Coins className="h-4 w-4" /> Ва-банк: ставки сделали {state.wager.submitted_count} из {state.wager.total}
+                  </div>
+                )}
                 {answeredNames.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {answeredNames.slice(0, 12).map((p) => (
@@ -436,15 +467,27 @@ export function HostPage() {
               <div className="space-y-1.5">
                 {state.results.map((r) => (
                   <div key={`${r.player_id}-${r.team_id ?? 0}`} className="flex items-center justify-between gap-2 text-sm">
-                    <span className="truncate text-slate-200">
+                    <span className="min-w-0 flex-1 truncate text-slate-200">
                       {r.team_name ? `${r.team_name} · ` : ""}
                       {r.player_name}
                       {r.selected_option_index !== null && (
                         <span className="text-slate-500"> · {["A", "B", "C", "D"][r.selected_option_index]}</span>
                       )}
+                      {r.wager_amount !== null && (
+                        <span className="text-amber-200/80"> · ставка {formatScore(r.wager_amount)}</span>
+                      )}
                     </span>
-                    <span className={cn("font-display text-sm font-bold", r.is_correct ? "text-emerald-300" : "text-slate-500")}>
-                      {r.is_correct ? `+${formatScore(r.points_awarded)}` : "0"}
+                    <span
+                      className={cn(
+                        "shrink-0 font-display text-sm font-bold",
+                        r.points_awarded > 0 ? "text-emerald-300" : r.points_awarded < 0 ? "text-rose-300" : "text-slate-500",
+                      )}
+                    >
+                      {r.points_awarded > 0
+                        ? `+${formatScore(r.points_awarded)}`
+                        : r.points_awarded < 0
+                          ? `−${formatScore(Math.abs(r.points_awarded))}`
+                          : "0"}
                     </span>
                   </div>
                 ))}
@@ -521,7 +564,8 @@ export function HostPage() {
             </Badge>
             <h1 className="mt-2 font-display text-2xl font-extrabold text-white">Игра завершена!</h1>
           </div>
-          <Podium entries={state.leaderboard} />
+          <Podium entries={state.leaderboard} compact />
+          <AwardsList awards={state.awards} />
           <Leaderboard entries={state.leaderboard} compact limit={8} />
           <div className="mt-auto grid grid-cols-2 gap-2">
             <a

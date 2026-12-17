@@ -9,6 +9,8 @@ import type {
   PlayerJoined,
   RoomCreated,
   RoomInfo,
+  SurveyPublicInfo,
+  SurveySubmitResult,
 } from "./types";
 
 export class ApiError extends Error {
@@ -95,6 +97,24 @@ export const api = {
 
   getBindInfo: (code: string, token: string) =>
     apiFetch<BindInfo>(`/api/rooms/${encodeURIComponent(code)}/bind/${encodeURIComponent(token)}`),
+
+  getSurvey: (code: string, clientId?: string) => {
+    const query = clientId ? `?client_id=${encodeURIComponent(clientId)}` : "";
+    return apiFetch<SurveyPublicInfo>(`/api/rooms/${encodeURIComponent(code)}/survey${query}`);
+  },
+
+  submitSurvey: (
+    code: string,
+    payload: {
+      client_id: string;
+      display_name: string;
+      answers: { survey_question_id: number; answer_text: string }[];
+    },
+  ) =>
+    apiFetch<SurveySubmitResult>(`/api/rooms/${encodeURIComponent(code)}/survey`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   buildRound: (
     code: string,

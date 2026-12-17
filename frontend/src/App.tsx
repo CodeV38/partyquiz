@@ -5,6 +5,7 @@ import { HostPage } from "./pages/HostPage";
 import { PlayerPage } from "./pages/PlayerPage";
 import { ResultsPage } from "./pages/ResultsPage";
 import { AdminPage } from "./pages/AdminPage";
+import { SurveyPage } from "./pages/SurveyPage";
 
 export default function App() {
   return (
@@ -13,6 +14,7 @@ export default function App() {
       <Route path="/screen/:roomCode" element={<ScreenPage />} />
       <Route path="/host/:roomCode" element={<HostPage />} />
       <Route path="/play/:roomCode" element={<PlayerPage />} />
+      <Route path="/survey/:roomCode" element={<SurveyPage />} />
       <Route path="/results/:roomCode" element={<ResultsPage />} />
       <Route path="/admin" element={<Navigate to="/admin/builder" replace />} />
       <Route path="/admin/builder" element={<AdminPage tab="builder" />} />

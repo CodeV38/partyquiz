@@ -3,8 +3,11 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronRight,
+  ClipboardList,
+  Copy,
   Dices,
   ExternalLink,
   ListChecks,
@@ -73,6 +76,7 @@ export function BuilderTab() {
   // Личный раунд
   const [personalCount, setPersonalCount] = useState(10);
   const [generatingPersonal, setGeneratingPersonal] = useState(false);
+  const [surveyCopied, setSurveyCopied] = useState(false);
 
   const loadRoom = useCallback(async (code: string) => {
     if (!code) return;
@@ -219,7 +223,23 @@ export function BuilderTab() {
 
   const hostToken = room ? readHostToken(room.code) : "";
   const playUrl = useMemo(() => (room ? `${window.location.origin}/play/${room.code}` : ""), [room]);
+  const surveyUrl = useMemo(() => (room ? `${window.location.origin}/survey/${room.code}` : ""), [room]);
   const botUrl = room && config?.bot_username ? `https://t.me/${config.bot_username}?start=room_${room.code}` : "";
+
+  const copySurveyLink = () => {
+    if (!surveyUrl) return;
+    const markCopied = () => {
+      setSurveyCopied(true);
+      window.setTimeout(() => setSurveyCopied(false), 2000);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(surveyUrl).then(markCopied).catch(() => {
+        window.prompt("Скопируйте ссылку на веб-анкету:", surveyUrl);
+      });
+    } else {
+      window.prompt("Скопируйте ссылку на веб-анкету:", surveyUrl);
+    }
+  };
   const totalQuestions = room?.rounds.reduce((sum, round) => sum + round.questions_count, 0) || 0;
 
   if (!room && !loading) {
@@ -477,9 +497,45 @@ export function BuilderTab() {
             <div className="mb-3 flex items-center gap-2 font-display text-base font-bold text-white">
               <Sparkles className="h-5 w-5 text-yellow-300" /> Личный раунд из анкет
             </div>
+
+            <div className="mb-4 grid gap-3 rounded-2xl border border-cyan-400/20 bg-cyan-400/5 p-3 sm:grid-cols-[auto_1fr] sm:items-center">
+              <div className="flex justify-center">
+                <QrCard value={surveyUrl} label="Веб-анкета" size={124} hint={room.code} className="!p-3" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 font-display text-sm font-bold text-white">
+                  <ClipboardList className="h-4 w-4 text-cyan-300" /> Веб-анкета (без Telegram)
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                  Игроки открывают ссылку или сканируют QR в браузере телефона и заполняют анкету — Telegram не нужен. Пока комната в лобби, ответы можно менять.
+                </p>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <code className="min-w-0 flex-1 truncate rounded-lg border border-white/10 bg-slate-950/50 px-2.5 py-2 text-[11px] text-cyan-100" title={surveyUrl}>
+                    {surveyUrl}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={copySurveyLink}
+                    className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-1.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-400/20"
+                  >
+                    {surveyCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {surveyCopied ? "Скопировано" : "Скопировать ссылку"}
+                  </button>
+                  <a
+                    href={surveyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+                  >
+                    Открыть <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              </div>
+            </div>
+
             {room.survey_status.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-white/15 p-4 text-sm leading-relaxed text-slate-400">
-                Пока нет заполненных анкет. Отправьте игрокам QR-код на Telegram-бота{config?.bot_username ? ` (@${config.bot_username})` : ""} — после заполнения здесь появятся участники.
+                Пока нет заполненных анкет. Отправьте игрокам QR-код или ссылку на веб-анкету выше{config?.bot_username ? `, либо QR-код на Telegram-бота (@${config.bot_username})` : ""} — после заполнения здесь появятся участники.
               </div>
             ) : (
               <>
@@ -638,6 +694,11 @@ export function BuilderTab() {
                         <span>{categoryLabel(q.category)}</span>
                         <span>· {DIFFICULTY_LABELS[q.difficulty]}</span>
                         <span>· {QUESTION_TYPE_LABELS[q.question_type]}</span>
+                        {q.is_wager && (
+                          <span className="rounded-full border border-amber-300/30 bg-amber-400/15 px-1.5 py-0.5 font-semibold text-amber-100">
+                            Ва-банк
+                          </span>
+                        )}
                         {q.times_played > 0 && <span>· играли {q.times_played} раз</span>}
                       </span>
                     </span>

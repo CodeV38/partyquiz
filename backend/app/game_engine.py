@@ -53,6 +53,7 @@ class RoomContext:
     current_round: Round | None
     current_questions: list[Question]
     current_question: Question | None
+    awards: list[dict[str, Any]]
 
 
 def default_state() -> dict[str, Any]:
@@ -70,6 +71,8 @@ def default_state() -> dict[str, Any]:
         "buzzer_winner_ms": None,
         "buzzer_failed_player_ids": [],
         "buzzer_failed_team_ids": [],
+        # Ставки «Ва-банк» текущего вопроса: {str(player_id): amount}.
+        "wagers": {},
         "paused_from_phase": None,
         "paused_remaining_ms": 0,
         "session_id": None,
@@ -87,6 +90,8 @@ def parse_state(room: Room) -> dict[str, Any]:
             pass
     base.setdefault("buzzer_failed_player_ids", [])
     base.setdefault("buzzer_failed_team_ids", [])
+    if not isinstance(base.get("wagers"), dict):
+        base["wagers"] = {}
     return base
 
 
@@ -94,6 +99,149 @@ def _save_state(room: Room, state: dict[str, Any]) -> None:
     room.state_json = json.dumps(state, ensure_ascii=False)
     room.version = (room.version or 0) + 1
     room.updated_at = utcnow()
+
+
+def _is_wager_question(question: Question | None) -> bool:
+    """«Ва-банк» работает только для вопросов с выбором ответа."""
+    return bool(
+        question is not None
+        and question.is_wager
+        and question.question_type in ("multiple_choice", "speed_choice")
+    )
+
+
+def _plural_ru(n: int, one: str, few: str, many: str) -> str:
+    mod10 = n % 10
+    mod100 = n % 100
+    if mod10 == 1 and mod100 != 11:
+        return one
+    if 2 <= mod10 <= 4 and (mod100 < 12 or mod100 > 14):
+        return few
+    return many
+
+
+def compute_awards(
+    players: list[Player],
+    teams: list[Team],
+    rows: list[tuple[Answer, Question, Round]],
+) -> list[dict[str, Any]]:
+    """Считает финальные номинации по сохранённой статистике ответов комнаты.
+
+    Возвращает 3–4 номинации и только те, для которых есть данные.
+    """
+    if not rows:
+        return []
+    player_by_id = {p.id: p for p in players}
+    team_by_id = {t.id: t for t in teams}
+
+    correct_reactions: dict[int, list[int]] = {}
+    total_correct: dict[int, int] = {}
+    total_answers: dict[int, int] = {}
+    personal_correct: dict[int, int] = {}
+    streaks: dict[int, int] = {}
+    best_streak: dict[int, int] = {}
+    seen_players: set[int] = set()
+
+    # Строки уже упорядочены по ходу игры: раунд -> вопрос -> ответ.
+    for answer, question, round_obj in rows:
+        pid = answer.player_id
+        if pid not in player_by_id:
+            continue
+        seen_players.add(pid)
+        total_answers[pid] = total_answers.get(pid, 0) + 1
+        if answer.is_correct:
+            total_correct[pid] = total_correct.get(pid, 0) + 1
+            if answer.reaction_ms is not None:
+                correct_reactions.setdefault(pid, []).append(max(0, int(answer.reaction_ms)))
+            streaks[pid] = streaks.get(pid, 0) + 1
+            best_streak[pid] = max(best_streak.get(pid, 0), streaks[pid])
+            is_personal = bool(
+                round_obj.category == "personal"
+                or question.target_display_name
+                or question.target_player_id
+            )
+            if is_personal:
+                personal_correct[pid] = personal_correct.get(pid, 0) + 1
+        else:
+            streaks[pid] = 0
+
+    def build(key: str, title: str, emoji: str, pid: int, value: float | int, value_label: str, detail: str) -> dict[str, Any]:
+        player = player_by_id[pid]
+        team = team_by_id.get(player.team_id) if player.team_id else None
+        return {
+            "key": key,
+            "title": title,
+            "emoji": emoji,
+            "player_id": player.id,
+            "player_name": player.name,
+            "team_name": team.name if team else None,
+            "value": value,
+            "value_label": value_label,
+            "detail": detail,
+        }
+
+    awards: list[dict[str, Any]] = []
+
+    # 1. Самый быстрый палец — минимальное среднее время верного ответа.
+    fastest: list[tuple[float, int, str, int, int]] = []
+    for pid, times in correct_reactions.items():
+        if not times:
+            continue
+        avg = sum(times) / len(times)
+        fastest.append((avg, -len(times), player_by_id[pid].name.casefold(), pid, len(times)))
+    if fastest:
+        fastest.sort()
+        avg, _, _, pid, count = fastest[0]
+        label = f"{avg / 1000:.2f}".replace(".", ",") + " с"
+        detail = (
+            f"среднее время верного ответа · {count} "
+            f"{_plural_ru(count, 'верный ответ', 'верных ответа', 'верных ответов')}"
+        )
+        awards.append(build("fastest_finger", "Самый быстрый палец", "⚡", pid, round(avg, 1), label, detail))
+
+    # 2. Снайпер — самая длинная серия верных ответов подряд.
+    snipers: list[tuple[int, int, float, str, int]] = []
+    for pid in seen_players:
+        streak = best_streak.get(pid, 0)
+        if streak <= 0:
+            continue
+        times = correct_reactions.get(pid, [])
+        avg = (sum(times) / len(times)) if times else float("inf")
+        snipers.append((-streak, -total_correct.get(pid, 0), avg, player_by_id[pid].name.casefold(), pid))
+    if snipers:
+        snipers.sort()
+        neg_streak, _, _, _, pid = snipers[0]
+        streak = -neg_streak
+        label = f"{streak} {_plural_ru(streak, 'верный ответ', 'верных ответа', 'верных ответов')} подряд"
+        awards.append(build("sniper", "Снайпер", "🎯", pid, streak, label, "самая длинная серия верных ответов"))
+
+    # 3. Лучший друг — больше всего верных ответов в личном раунде.
+    friends = [
+        (-count, -total_correct.get(pid, 0), player_by_id[pid].name.casefold(), pid)
+        for pid, count in personal_correct.items()
+        if count > 0
+    ]
+    if friends:
+        friends.sort()
+        neg_count, _, _, pid = friends[0]
+        count = -neg_count
+        label = f"{count} {_plural_ru(count, 'верный ответ', 'верных ответа', 'верных ответов')} в личном раунде"
+        awards.append(build("best_friend", "Лучший друг", "🤝", pid, count, label, "лучше всех знает друзей"))
+
+    # 4. Марафонец — больше всего данных ответов (если есть статистика).
+    marathons = [
+        (-total, -total_correct.get(pid, 0), player_by_id[pid].name.casefold(), pid)
+        for pid, total in total_answers.items()
+        if total > 0
+    ]
+    if marathons:
+        marathons.sort()
+        neg_total, _, _, pid = marathons[0]
+        total = -neg_total
+        label = f"{total} {_plural_ru(total, 'ответ', 'ответа', 'ответов')}"
+        awards.append(build("marathon", "Марафонец", "🏃", pid, total, label, "ответил(а) на больше всего вопросов"))
+
+    return awards
 
 
 class GameEngine:
@@ -202,6 +350,28 @@ class GameEngine:
             .all()
         )
 
+        # Финальные номинации считаем по всем ответам комнаты только в фазе FINISHED.
+        awards: list[dict[str, Any]] = []
+        if state.get("phase") == "FINISHED":
+            answer_rows = list(
+                (
+                    await session.execute(
+                        select(Answer, Question, Round)
+                        .join(Question, Answer.question_id == Question.id)
+                        .join(Round, Question.round_id == Round.id)
+                        .where(Round.room_id == room.id)
+                        .order_by(
+                            Round.order_index,
+                            Round.id,
+                            Question.order_index,
+                            Question.id,
+                            Answer.id,
+                        )
+                    )
+                ).all()
+            )
+            awards = compute_awards(players, teams, [(row[0], row[1], row[2]) for row in answer_rows])
+
         current_round: Round | None = None
         current_questions: list[Question] = []
         current_question: Question | None = None
@@ -235,6 +405,7 @@ class GameEngine:
             current_round=current_round,
             current_questions=current_questions,
             current_question=current_question,
+            awards=awards,
         )
 
     def _remaining_ms(self, state: dict[str, Any], now: int) -> int:
@@ -261,6 +432,18 @@ class GameEngine:
         team_by_id = {t.id: t for t in ctx.teams}
         viewer = player_by_id.get(player_id) if role == "player" and player_id else None
 
+        is_wager_q = _is_wager_question(q)
+        # До показа вопроса «Ва-банк» игроки и экран видят только тему, текст скрыт.
+        hidden_for_wager = bool(is_wager_q and phase == "QUESTION_PREVIEW" and role != "host")
+        wagers: dict[int, int] = {}
+        raw_wagers = state.get("wagers") or {}
+        if isinstance(raw_wagers, dict):
+            for raw_key, raw_value in raw_wagers.items():
+                try:
+                    wagers[int(raw_key)] = int(raw_value)
+                except (TypeError, ValueError):
+                    continue
+
         answered_player_ids = [a.player_id for a in ctx.answers]
         answered_team_ids = [a.team_id for a in ctx.answers if a.team_id is not None]
         is_observer = bool(q and q.target_player_id and viewer and q.target_player_id == viewer.id and not room.allow_self_answer)
@@ -281,13 +464,15 @@ class GameEngine:
                 "instance_id": state.get("question_instance_id"),
                 "number": state.get("question_index", 0) + 1,
                 "total": len(ctx.current_questions),
-                "text": q.text,
+                "text": None if hidden_for_wager else q.text,
                 "question_type": q.question_type,
-                "media_type": q.media_type,
-                "media_url": q.media_url,
-                "options": q.options_json,
+                "media_type": "none" if hidden_for_wager else q.media_type,
+                "media_url": None if hidden_for_wager else q.media_url,
+                "options": None if hidden_for_wager else q.options_json,
                 "time_limit_sec": q.time_limit_sec,
                 "points": q.points,
+                "is_wager": is_wager_q,
+                "hidden": hidden_for_wager,
                 "target_display_name": q.target_display_name,
                 "is_personal": bool(q.target_display_name or q.target_player_id),
                 "round_title": ctx.current_round.title if ctx.current_round else None,
@@ -344,6 +529,14 @@ class GameEngine:
             and remaining > 0
         )
         can_host = role == "host"
+        can_wager = bool(
+            viewer
+            and q
+            and is_wager_q
+            and phase == "QUESTION_PREVIEW"
+            and not is_observer
+            and room.status == "playing"
+        )
 
         buzzer_winner_id = state.get("buzzer_winner_id")
         winner = player_by_id.get(buzzer_winner_id) if buzzer_winner_id else None
@@ -399,6 +592,7 @@ class GameEngine:
                         "selected_option_index": answer.selected_option_index,
                         "is_correct": answer.is_correct,
                         "points_awarded": answer.points_awarded,
+                        "wager_amount": answer.wager_amount,
                         "reaction_ms": answer.reaction_ms,
                     }
                 )
@@ -406,6 +600,24 @@ class GameEngine:
         eligible_count = len(ctx.teams) if room.mode == "team" else len(ctx.players)
         if q and q.target_player_id and not room.allow_self_answer and room.mode == "solo":
             eligible_count = max(0, eligible_count - 1)
+
+        wager_submitted_ids = [pid for pid in wagers if pid in player_by_id]
+        wager_total = 0
+        if q is not None and is_wager_q:
+            wager_total = len(ctx.players)
+            if q.target_player_id and not room.allow_self_answer:
+                wager_total = max(0, wager_total - 1)
+        viewer_wager = wagers.get(viewer.id) if viewer else None
+        wager_payload = {
+            "is_wager": is_wager_q,
+            "can_wager": can_wager,
+            "submitted_count": len(wager_submitted_ids),
+            "total": wager_total,
+            "my_amount": (
+                viewer_wager if is_wager_q and viewer is not None and not is_observer else None
+            ),
+            "submitted_player_ids": sorted(wager_submitted_ids) if role == "host" else [],
+        }
 
         players_payload = []
         for p in ctx.players:
@@ -455,9 +667,12 @@ class GameEngine:
             "answered_player_ids": answered_player_ids,
             "answered_team_ids": answered_team_ids,
             "results": results,
+            "wager": wager_payload,
+            "awards": ctx.awards,
             "can": {
                 "answer": can_answer,
                 "buzz": can_buzz,
+                "wager": can_wager,
                 "is_observer": is_observer,
                 "host": can_host,
                 "already_answered": viewer_already,
@@ -508,6 +723,35 @@ class GameEngine:
             )
         )
 
+    async def _apply_score_delta(
+        self,
+        session: AsyncSession,
+        room: Room,
+        question: Question,
+        player: Player,
+        delta: int,
+        reason: str = "correct",
+    ) -> None:
+        """Изменяет счёт игрока и команды на delta (может быть отрицательной для «Ва-банка»)."""
+        if delta == 0:
+            return
+        player.score = max(0, (player.score or 0) + delta)
+        team_id = player.team_id
+        if team_id:
+            team = await session.get(Team, team_id)
+            if team:
+                team.score = max(0, (team.score or 0) + delta)
+        session.add(
+            ScoreEvent(
+                room_id=room.id,
+                question_id=question.id,
+                player_id=player.id,
+                team_id=team_id,
+                delta=delta,
+                reason=reason,
+            )
+        )
+
     async def _award_points(
         self,
         session: AsyncSession,
@@ -519,22 +763,7 @@ class GameEngine:
     ) -> None:
         if points <= 0:
             return
-        player.score += points
-        team_id = player.team_id
-        if team_id:
-            team = await session.get(Team, team_id)
-            if team:
-                team.score += points
-        session.add(
-            ScoreEvent(
-                room_id=room.id,
-                question_id=question.id,
-                player_id=player.id,
-                team_id=team_id,
-                delta=points,
-                reason=reason,
-            )
-        )
+        await self._apply_score_delta(session, room, question, player, points, reason=reason)
 
     async def _mark_question_shown(
         self, session: AsyncSession, room: Room, state: dict[str, Any], question: Question
@@ -574,6 +803,7 @@ class GameEngine:
         state["buzzer_winner_ms"] = None
         state["buzzer_failed_player_ids"] = []
         state["buzzer_failed_team_ids"] = []
+        state["wagers"] = {}
         state["paused_from_phase"] = None
         state["paused_remaining_ms"] = 0
         room.current_question_id = q.id
@@ -963,16 +1193,27 @@ class GameEngine:
                     correct = q.correct_option_index == option_index
                     started = int(state.get("question_started_at_ms") or now)
                     reaction_ms = max(0, now - started)
-                    points = 0
-                    if correct:
-                        base = q.points
-                        if q.question_type == "speed_choice":
-                            duration_ms = max(1, q.time_limit_sec * 1000)
-                            remaining = max(0, int(deadline) - now)
-                            bonus = round(base * 0.5 * remaining / duration_ms)
-                            points = base + bonus
-                        else:
-                            points = base
+                    wager_amount: int | None = None
+                    if _is_wager_question(q):
+                        raw_wagers = state.get("wagers") or {}
+                        try:
+                            wager_amount = int(raw_wagers.get(str(player.id), 0))
+                        except (TypeError, ValueError):
+                            wager_amount = 0
+                        # Защита на бэкенде: ставка не выше текущего баланса и не меньше нуля.
+                        wager_amount = max(0, min(wager_amount, max(0, player.score or 0)))
+                        points = wager_amount if correct else -wager_amount
+                    else:
+                        points = 0
+                        if correct:
+                            base = q.points
+                            if q.question_type == "speed_choice":
+                                duration_ms = max(1, q.time_limit_sec * 1000)
+                                remaining = max(0, int(deadline) - now)
+                                bonus = round(base * 0.5 * remaining / duration_ms)
+                                points = base + bonus
+                            else:
+                                points = base
                     session.add(
                         Answer(
                             question_id=q.id,
@@ -982,10 +1223,14 @@ class GameEngine:
                             is_correct=correct,
                             reaction_ms=reaction_ms,
                             points_awarded=points,
+                            wager_amount=wager_amount,
                             answered_at=utcnow(),
                         )
                     )
-                    await self._award_points(session, room, q, player, points, reason=q.question_type)
+                    reason = q.question_type
+                    if wager_amount is not None:
+                        reason = "wager_correct" if correct else "wager_wrong"
+                    await self._apply_score_delta(session, room, q, player, points, reason=reason)
                     await self._log_event(
                         session,
                         room,
@@ -998,6 +1243,51 @@ class GameEngine:
             if auto_revealed:
                 await self._publish(code, [{"type": "question_revealed", "reason": "timeout"}])
                 raise GameError("Время на ответ истекло")
+            await self._publish(code)
+
+    async def submit_wager(self, room_code: str, player_id: int, instance_id: str, amount: Any) -> None:
+        """Принимает ставку «Ва-банк» до показа текста вопроса."""
+        code = room_code.strip().upper()
+        if isinstance(amount, bool) or not isinstance(amount, int):
+            raise GameError("Ставка должна быть целым числом")
+        async with self.lock_for(code):
+            async with async_session_factory() as session:
+                room = await self._get_room(session, code)
+                if not room:
+                    raise GameError("Комната не найдена")
+                if room.status != "playing":
+                    raise GameError("Игра не запущена")
+                state = parse_state(room)
+                if state["phase"] != "QUESTION_PREVIEW":
+                    raise GameError("Ставки принимаются только до показа вопроса")
+                if state.get("question_instance_id") != instance_id:
+                    raise GameError("Этот вопрос уже неактуален")
+                ctx = await self._load_ctx(session, room)
+                q = ctx.current_question
+                if q is None or not _is_wager_question(q):
+                    raise GameError("В этом вопросе нет финальной ставки")
+                player = await session.get(Player, player_id)
+                if player is None or player.room_id != room.id:
+                    raise GameError("Игрок не найден в комнате")
+                if q.target_player_id == player.id and not room.allow_self_answer:
+                    raise GameError("На своём вопросе нельзя делать ставку")
+                balance = max(0, int(player.score or 0))
+                if amount < 0:
+                    raise GameError("Ставка не может быть отрицательной")
+                if amount > balance:
+                    raise GameError(f"Ставка не может превышать ваш баланс ({balance})")
+                wagers = dict(state.get("wagers") or {})
+                wagers[str(player.id)] = amount
+                state["wagers"] = wagers
+                await self._log_event(
+                    session,
+                    room,
+                    state,
+                    "wager_placed",
+                    {"question_id": q.id, "player_id": player.id, "amount": amount},
+                )
+                _save_state(room, state)
+                await session.commit()
             await self._publish(code)
 
     async def press_buzzer(self, room_code: str, player_id: int, instance_id: str) -> None:

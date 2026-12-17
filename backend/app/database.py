@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
-from sqlalchemy import event
+from sqlalchemy import event, inspect, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -50,12 +50,39 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
+def _apply_sqlite_migrations(sync_conn) -> None:
+    """Лёгкие миграции SQLite для колонок, добавленных после первых релизов.
+
+    Alembic в проекте не настроен, поэтому для уже существующей локальной БД
+    добавляем недостающие колонки через ALTER TABLE (create_all их не добавляет).
+    """
+    inspector = inspect(sync_conn)
+    tables = set(inspector.get_table_names())
+
+    def existing_columns(table: str) -> set[str]:
+        if table not in tables:
+            return set()
+        return {column["name"] for column in inspector.get_columns(table)}
+
+    statements: list[str] = []
+    if "is_wager" not in existing_columns("question_bank"):
+        statements.append("ALTER TABLE question_bank ADD COLUMN is_wager BOOLEAN NOT NULL DEFAULT 0")
+    if "is_wager" not in existing_columns("questions"):
+        statements.append("ALTER TABLE questions ADD COLUMN is_wager BOOLEAN NOT NULL DEFAULT 0")
+    if "wager_amount" not in existing_columns("answers"):
+        statements.append("ALTER TABLE answers ADD COLUMN wager_amount INTEGER")
+    for statement in statements:
+        sync_conn.execute(text(statement))
+
+
 async def init_db() -> None:
     # Импорт нужен, чтобы все модели были зарегистрированы в metadata.
     from app import models  # noqa: F401
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        if _is_sqlite:
+            await conn.run_sync(_apply_sqlite_migrations)
 
 
 async def drop_db() -> None:

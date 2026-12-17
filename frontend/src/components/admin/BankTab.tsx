@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import {
   AlertTriangle,
   CheckCircle2,
+  Coins,
   Download,
   Edit3,
   ImageIcon,
@@ -51,6 +52,7 @@ interface FormState {
   options: string[];
   correct_option_index: number;
   correct_answer_text: string;
+  is_wager: boolean;
 }
 
 function emptyForm(): FormState {
@@ -65,6 +67,7 @@ function emptyForm(): FormState {
     options: ["", "", "", ""],
     correct_option_index: 0,
     correct_answer_text: "",
+    is_wager: false,
   };
 }
 
@@ -81,6 +84,7 @@ function fromBank(q: BankQuestion): FormState {
     options: q.options && q.options.length === 4 ? q.options : ["", "", "", ""],
     correct_option_index: q.correct_option_index ?? 0,
     correct_answer_text: q.correct_answer_text || "",
+    is_wager: Boolean(q.is_wager) && q.question_type !== "buzzer",
   };
 }
 
@@ -399,6 +403,11 @@ export function BankTab() {
                         <Badge tone="blue">{categoryLabel(q.category)}</Badge>
                         <Badge tone={q.difficulty === "easy" ? "green" : q.difficulty === "hard" ? "red" : "amber"}>{DIFFICULTY_LABELS[q.difficulty]}</Badge>
                         <Badge tone="violet">{QUESTION_TYPE_LABELS[q.question_type]}</Badge>
+                        {q.is_wager && (
+                          <Badge tone="gold">
+                            <Coins className="h-3 w-3" /> Ва-банк
+                          </Badge>
+                        )}
                         {q.media_type !== "none" && (
                           <Badge tone="slate">
                             {q.media_type === "image" ? <ImageIcon className="h-3 w-3" /> : <Music2 className="h-3 w-3" />}
@@ -739,6 +748,7 @@ function QuestionEditor({
         options: isChoice ? form.options.map((o) => o.trim()) : null,
         correct_option_index: isChoice ? form.correct_option_index : null,
         correct_answer_text: isChoice ? form.options[form.correct_option_index]?.trim() || null : form.correct_answer_text.trim() || null,
+        is_wager: isChoice && form.is_wager,
       };
       if (form.id) await api.updateBankQuestion(form.id, payload);
       else await api.createBankQuestion(payload);
@@ -796,7 +806,11 @@ function QuestionEditor({
               <span className="mb-1.5 block text-xs font-medium text-slate-400">Механика</span>
               <select
                 value={form.question_type}
-                onChange={(e) => setForm({ ...form, question_type: e.target.value as FormState["question_type"] })}
+                onChange={(e) => {
+                  const nextType = e.target.value as FormState["question_type"];
+                  // Для BUZZ финальная ставка недоступна — сбрасываем флаг.
+                  setForm({ ...form, question_type: nextType, is_wager: nextType === "buzzer" ? false : form.is_wager });
+                }}
                 className="w-full rounded-xl border border-white/10 bg-slate-950/70 px-2 py-2.5 text-sm text-white outline-none"
               >
                 {QUESTION_TYPES.map((t) => (
@@ -807,6 +821,30 @@ function QuestionEditor({
               </select>
             </label>
           </div>
+
+          <label
+            className={`flex items-start gap-3 rounded-2xl border p-3.5 ${
+              isChoice ? "cursor-pointer border-amber-300/25 bg-amber-400/10" : "cursor-not-allowed border-white/10 bg-white/5 opacity-60"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={isChoice && form.is_wager}
+              disabled={!isChoice}
+              onChange={(e) => setForm({ ...form, is_wager: e.target.checked })}
+              className="mt-0.5 h-4 w-4 accent-amber-400"
+            />
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 text-sm font-semibold text-amber-100">
+                <Coins className="h-4 w-4" /> Ва-банк (финальная ставка)
+              </span>
+              <span className="mt-1 block text-xs leading-relaxed text-slate-400">
+                {isChoice
+                  ? "До показа вопроса игроки видят только тему и ставят часть своих очков. Верный ответ прибавит ставку к счёту, неверный — вычтет её."
+                  : "Недоступно для механики BUZZ — выберите «Выбор ответа» или «На скорость»."}
+              </span>
+            </span>
+          </label>
 
           {isChoice ? (
             <div className="space-y-2">

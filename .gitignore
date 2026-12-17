@@ -27,6 +27,9 @@ data/*.sqlite*
 data/media/*
 !data/media/.gitkeep
 
+# Playwright MCP артефакты
+.playwright-mcp/
+
 # Логи и временные файлы
 *.log
 .DS_Store

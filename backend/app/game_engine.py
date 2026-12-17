@@ -147,6 +147,7 @@ class GameEngine:
                         self._schedule_timeout(room_code, instance_id, state["deadline_at_ms"] - now)
                         return
                     await self._enter_reveal(session, room, state, "timeout")
+                    _save_state(room, state)
                     await session.commit()
                 await self._publish(
                     room_code,
@@ -270,6 +271,9 @@ class GameEngine:
             )
 
         revealed = phase in ("REVEAL",) or (phase == "FINISHED" and q is not None)
+        # Ведущему правильный ответ нужен для вердикта в BUZZ; игроки и экран его не видят.
+        host_buzzer_hint = role == "host" and phase == "BUZZER_LOCKED" and q is not None
+        show_correct = revealed or host_buzzer_hint
         question_payload: dict[str, Any] | None = None
         if q is not None:
             question_payload = {
@@ -288,8 +292,8 @@ class GameEngine:
                 "is_personal": bool(q.target_display_name or q.target_player_id),
                 "round_title": ctx.current_round.title if ctx.current_round else None,
                 "round_category": ctx.current_round.category if ctx.current_round else None,
-                "correct_option_index": q.correct_option_index if revealed else None,
-                "correct_answer_text": q.correct_answer_text if revealed else None,
+                "correct_option_index": q.correct_option_index if show_correct else None,
+                "correct_answer_text": q.correct_answer_text if show_correct else None,
             }
 
         round_index = state.get("round_index", 0)

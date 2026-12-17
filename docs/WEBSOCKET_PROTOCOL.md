@@ -81,7 +81,7 @@ WS /ws/{roomCode}?role=screen|host|player&token=<token>
 
 ## Приватность и защита
 
-- `correct_option_index` и `correct_answer_text` равны `null` до фазы `REVEAL`.
+- `correct_option_index` и `correct_answer_text` равны `null` до фазы `REVEAL` для экрана и игроков. Исключение — роль `host` в фазе `BUZZER_LOCKED`: ведущему приватно показывается правильный ответ, чтобы засчитать или отклонить устный ответ.
 - `selected_option_index` других игроков не отправляется до `REVEAL`; в `REVEAL` в `results` показываются результаты ответов.
 - Сырые ответы анкет не попадают в WebSocket никогда — только сгенерированные вопросы.
 - Все действия ведущего требуют роль `host` (проверено токеном при подключении).

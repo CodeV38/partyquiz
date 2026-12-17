@@ -108,8 +108,9 @@ async def list_questions(
     if only_unplayed:
         filters.append(QuestionBank.times_played == 0)
     if search:
-        term = f"%{search.strip()}%"
-        filters.append(func.lower(QuestionBank.text).like(func.lower(term)))
+        term = search.strip().casefold()
+        if term:
+            filters.append(func.casefold(QuestionBank.text).contains(term, autoescape=True))
 
     total = (
         await session.execute(select(func.count()).select_from(QuestionBank).where(*filters))

@@ -767,6 +767,7 @@ class GameEngine:
                     state["buzzer_winner_at"] = None
                     state["buzzer_winner_ms"] = None
                     state["remaining_ms_at_lock"] = None
+                    room.buzzer_winner_id = None
                     await self._log_event(
                         session,
                         room,

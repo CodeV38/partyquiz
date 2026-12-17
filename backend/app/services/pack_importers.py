@@ -112,7 +112,11 @@ def parse_csv_pack(data: bytes) -> tuple[list[dict[str, Any]], list[str]]:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = data.decode("cp1251", errors="replace")
-    reader = csv.DictReader(io.StringIO(text))
+    header_line = text.splitlines()[0] if text.splitlines() else ""
+    delimiter = max((",", ";", "\t"), key=lambda candidate: header_line.count(candidate))
+    if header_line.count(delimiter) == 0:
+        delimiter = ","
+    reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
     if not reader.fieldnames:
         raise ValueError("CSV пуст или не содержит заголовков")
     field_map = {name.strip().lower(): name for name in reader.fieldnames if name}

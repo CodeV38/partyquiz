@@ -72,5 +72,6 @@ cd frontend && npm run build
 ## Деплой
 ```bash
 docker compose up --build -d
+# если 80-й порт занят: HTTP_PORT=8080 docker compose up --build -d
 ```
-Для боевого запуска используйте Nginx/Caddy с TLS, чтобы WebSocket работал по `wss://`, и задайте `ADMIN_TOKEN`, `BOT_API_SECRET`, `BOT_TOKEN`.
+Для боевого запуска используйте Nginx/Caddy с TLS, чтобы WebSocket работал по `wss://`, и задайте `ADMIN_TOKEN`, `BOT_API_SECRET`, `BOT_TOKEN`. Резервная копия БД и медиа: `python scripts/backup.py` (подробности — в `docs/DEPLOYMENT.md`).

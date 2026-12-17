@@ -34,6 +34,13 @@ if _is_sqlite:
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.execute("PRAGMA journal_mode=WAL")
             cursor.execute("PRAGMA synchronous=NORMAL")
+            # Встроенный lower() в SQLite не работает с кириллицей, поэтому
+            # регистронезависимый поиск и проверка дублей идут через casefold().
+            dbapi_connection.create_function(
+                "casefold",
+                1,
+                lambda value: value.casefold() if isinstance(value, str) else value,
+            )
         finally:
             cursor.close()
 

@@ -206,7 +206,7 @@ async def join_room(code: str, payload: PlayerJoin, session: AsyncSession = Depe
 
     duplicate = (
         await session.execute(
-            select(Player.id).where(Player.room_id == room.id, func.lower(Player.name) == payload.name.casefold())
+            select(Player.id).where(Player.room_id == room.id, func.casefold(Player.name) == payload.name.casefold())
         )
     ).scalar_one_or_none()
     if duplicate:
@@ -217,7 +217,7 @@ async def join_room(code: str, payload: PlayerJoin, session: AsyncSession = Depe
         team_name = (payload.team_name or "").strip() or "Без команды"
         team = (
             await session.execute(
-                select(Team).where(Team.room_id == room.id, func.lower(Team.name) == team_name.casefold())
+                select(Team).where(Team.room_id == room.id, func.casefold(Team.name) == team_name.casefold())
             )
         ).scalar_one_or_none()
         if team is None:

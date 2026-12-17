@@ -27,6 +27,9 @@ data/*.sqlite*
 data/media/*
 !data/media/.gitkeep
 
+# Резервные копии
+backups/
+
 # Playwright MCP артефакты
 .playwright-mcp/
 

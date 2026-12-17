@@ -27,23 +27,46 @@
 
 ## Docker Compose
 
-```bash
-docker compose up --build -d
-```
+1. Создайте `.env` из `.env.example` (можно не создавать для локального теста — подставятся значения по умолчанию). Для продакшена обязательно задайте `ADMIN_TOKEN`, `BOT_API_SECRET`, `FRONTEND_BASE_URL=https://quiz.example.com`, при необходимости `BOT_TOKEN`/`BOT_USERNAME`.
+2. Соберите и запустите:
+   ```bash
+   docker compose up --build -d
+   # если 80-й порт занят: HTTP_PORT=8080 docker compose up --build -d
+   ```
+3. Проверьте: `curl http://localhost/api/config` и `docker compose ps` (backend должен быть `healthy`).
 
 Сервисы:
-- `backend` — FastAPI/Uvicorn на 8000, volume `./data:/app/data`, healthcheck `/health`.
-- `frontend` — собранный SPA, раздаётся Nginx на 80 и проксирует `/api`, `/media`, `/ws` на backend.
-- `bot` — Telegram-бот (запускается, только если задан `BOT_TOKEN`).
+- `backend` (`backend/Dockerfile`) — FastAPI/Uvicorn на 8000, volume `./data:/app/data` (SQLite `partyquiz.db` и `media/`), healthcheck `/health`. Сид-файлы вопросов копируются в образ отдельно (`/app/seeds`), поэтому не затираются volume-монтированием.
+- `frontend` (`frontend/Dockerfile`, `frontend/nginx.conf`) — multi-stage сборка Vite и раздача статики через Nginx на 80 (наружу публикуется `${HTTP_PORT:-80}`). Nginx проксирует:
+  - `/api/` → `http://backend:8000` (REST);
+  - `/media/` → `http://backend:8000` (картинки/аудио);
+  - `/ws/` → `http://backend:8000` с `Upgrade`/`Connection: upgrade` и таймаутом 3600 с (WebSocket);
+  - остальные пути → `index.html` (SPA-маршруты `/screen/:code`, `/host/:code`, `/play/:code`, `/admin`, `/results/:code`).
+- `bot` (`bot/Dockerfile`) — Telegram-бот; при пустом `BOT_TOKEN` завершается с кодом 0 и не перезапускается (`restart: on-failure`), `BACKEND_BASE_URL` внутри сети Compose указывает на `http://backend:8000`.
 
-Для продакшена поставьте перед Nginx/Caddy TLS-сертификат, чтобы WebSocket работал по `wss://`. Проверьте CORS и `FRONTEND_BASE_URL`.
+### HTTPS и WSS за reverse proxy
+
+Контейнер `frontend` отдаёт HTTP на 80. Для продакшена поставьте перед ним Caddy/Traefik/внешний Nginx с TLS-сертификатом (Let's Encrypt) и проксированием на `127.0.0.1:${HTTP_PORT:-80}` с заголовками `Host`, `X-Forwarded-Proto` и поддержкой WebSocket Upgrade. Клиент сам выбирает `wss://`, если страница открыта по HTTPS, — backend и фронтенд менять не нужно. Убедитесь, что `FRONTEND_BASE_URL` начинается с `https://`, а `client_max_body_size` внешнего прокси не меньше 60 МБ (импорт `.siq`).
 
 ## Резервное копирование
 
-- SQLite-файл `data/partyquiz.db` и `data/media/` — копировать вместе перед обновлением/миграцией.
-- Пример: `python scripts/backup.py` (см. `scripts/backup.py`) или `sqlite3 data/partyquiz.db ".backup 'backup.db'"` при остановленном backend.
-- Восстановление: остановить backend, заменить файл БД и каталог media, запустить backend.
+- SQLite-файл `data/partyquiz.db` и `data/media/` копируются вместе перед обновлением/миграцией.
+- Скрипт (стандартная библиотека Python, работает и при запущенном backend, учитывает WAL):
+  ```bash
+  python scripts/backup.py                 # копия в backups/partyquiz-YYYYMMDD-HHMMSS/
+  python scripts/backup.py --keep 14       # хранить 14 последних копий
+  python scripts/backup.py --output-dir /mnt/backups --no-media
+  ```
+  В каталоге копии лежат `partyquiz.db` (создаётся через `sqlite3.backup()`), `media/` и `manifest.json`.
+- Для контейнера: `docker compose stop backend` → `python scripts/backup.py` → `docker compose start backend` (либо запуск скрипта с `--data-dir ./data` без остановки).
+- Восстановление: остановить backend (`docker compose stop backend`), заменить `data/partyquiz.db` и `data/media/` содержимым копии, запустить (`docker compose start backend`).
 
 ## Переменные окружения
 
-См. `.env.example`. Секреты не хранятся в репозитории. Для продакшена обязательно задайте `ADMIN_TOKEN`, `BOT_API_SECRET`, `BOT_TOKEN`.
+См. `.env.example`. Секреты не хранятся в репозитории. Для продакшена обязательно задайте `ADMIN_TOKEN`, `BOT_API_SECRET`, `BOT_TOKEN`. В Docker Compose переменные `DATABASE_URL`, `MEDIA_DIR`, `SEED_DIR` и `BACKEND_BASE_URL` для бота подставляются автоматически под контейнерную сеть.
+
+## Проверка после деплоя
+
+1. `GET /api/config` возвращает `admin_required: true` (если задан `ADMIN_TOKEN`).
+2. Открыть `/admin`, собрать раунд, открыть `/screen/:code` и `/host/:code` — в DevTools Network WebSocket `/ws/:code` в статусе `101 Switching Protocols` (по HTTPS — `wss://`).
+3. Подключить 2–3 телефона по QR-коду, ответить на вопрос и убедиться, что очки и таймер синхронизируются.

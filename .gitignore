@@ -1,0 +1,33 @@
+# Секреты и локальные настройки
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+backend/.venv/
+bot/.venv/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Данные и медиа
+data/*.db
+data/*.db-*
+data/*.sqlite*
+data/media/*
+!data/media/.gitkeep
+
+# Логи и временные файлы
+*.log
+.DS_Store
+Thumbs.db

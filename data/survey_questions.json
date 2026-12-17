@@ -1,0 +1,100 @@
+[
+  {
+    "slug": "favorite_game",
+    "prompt_for_bot": "Какая у тебя любимая видеоигра? Напиши одно название.",
+    "quiz_template": "Какая любимая видеоигра у {name}?",
+    "category": "games",
+    "is_active": true
+  },
+  {
+    "slug": "favorite_movie",
+    "prompt_for_bot": "Какой у тебя любимый фильм?",
+    "quiz_template": "Какой любимый фильм у {name}?",
+    "category": "movies",
+    "is_active": true
+  },
+  {
+    "slug": "favorite_series",
+    "prompt_for_bot": "Какой у тебя любимый сериал?",
+    "quiz_template": "Какой любимый сериал у {name}?",
+    "category": "series",
+    "is_active": true
+  },
+  {
+    "slug": "favorite_cartoon",
+    "prompt_for_bot": "Какой у тебя любимый мультфильм или аниме?",
+    "quiz_template": "Какой любимый мультфильм у {name}?",
+    "category": "cartoons",
+    "is_active": true
+  },
+  {
+    "slug": "favorite_color",
+    "prompt_for_bot": "Какой у тебя любимый цвет?",
+    "quiz_template": "Какой любимый цвет у {name}?",
+    "category": "color",
+    "is_active": true
+  },
+  {
+    "slug": "favorite_food",
+    "prompt_for_bot": "Какое у тебя любимое блюдо?",
+    "quiz_template": "Какое любимое блюдо у {name}?",
+    "category": "food",
+    "is_active": true
+  },
+  {
+    "slug": "dream_city",
+    "prompt_for_bot": "В каком городе ты мечтаешь побывать?",
+    "quiz_template": "В каком городе мечтает побывать {name}?",
+    "category": "city",
+    "is_active": true
+  },
+  {
+    "slug": "superpower",
+    "prompt_for_bot": "Какая суперспособность тебе нравится больше всего?",
+    "quiz_template": "Какая суперспособность нравится {name}?",
+    "category": "superpower",
+    "is_active": true
+  },
+  {
+    "slug": "weird_habit",
+    "prompt_for_bot": "Какая у тебя самая странная привычка?",
+    "quiz_template": "Какая странная привычка у {name}?",
+    "category": "habit",
+    "is_active": true
+  },
+  {
+    "slug": "favorite_music_artist",
+    "prompt_for_bot": "Какой музыкальный исполнитель или группа тебе нравится?",
+    "quiz_template": "Какой музыкальный исполнитель нравится {name}?",
+    "category": "music",
+    "is_active": true
+  },
+  {
+    "slug": "favorite_drink",
+    "prompt_for_bot": "Какой у тебя любимый напиток?",
+    "quiz_template": "Какой любимый напиток у {name}?",
+    "category": "drink",
+    "is_active": true
+  },
+  {
+    "slug": "favorite_book",
+    "prompt_for_bot": "Какая у тебя любимая книга?",
+    "quiz_template": "Какая любимая книга у {name}?",
+    "category": "book",
+    "is_active": true
+  },
+  {
+    "slug": "secret_talent",
+    "prompt_for_bot": "Какой у тебя неожиданный талант?",
+    "quiz_template": "Какой неожиданный талант у {name}?",
+    "category": "talent",
+    "is_active": true
+  },
+  {
+    "slug": "childhood_dream",
+    "prompt_for_bot": "Кем ты мечтал стать в детстве?",
+    "quiz_template": "Кем мечтал стать в детстве {name}?",
+    "category": "dream",
+    "is_active": true
+  }
+]

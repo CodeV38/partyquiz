@@ -1,0 +1,37 @@
+[
+  {"category": "movies", "difficulty": "easy", "question_type": "multiple_choice", "text": "Какой фильм получил «Оскар» за лучший фильм в 1998 году?", "options": ["Титаник", "Форрест Гамп", "Крестный отец", "Матрица"], "correct_option_index": 0},
+  {"category": "movies", "difficulty": "easy", "question_type": "multiple_choice", "text": "Кто снял фильм «Начало» (Inception) с Леонардо ДиКаприо?", "options": ["Кристофер Нолан", "Стивен Спилберг", "Дэвид Финчер", "Квентин Тарантино"], "correct_option_index": 0},
+  {"category": "movies", "difficulty": "medium", "question_type": "speed_choice", "text": "Какой фильм получил «Оскар» за лучший фильм в 2020 году (за 2019 год)?", "options": ["1917", "Джокер", "Паразиты", "Однажды в Голливуде"], "correct_option_index": 2},
+  {"category": "movies", "difficulty": "easy", "question_type": "multiple_choice", "text": "Как зовут главного героя фильма «Назад в будущее»?", "options": ["Марти Макфлай", "Эммет Браун", "Бифф Таннен", "Док Ок"], "correct_option_index": 0},
+  {"category": "movies", "difficulty": "medium", "question_type": "multiple_choice", "text": "В каком фильме звучит фраза «Я тебя вижу» (I see you) у синих персонажей?", "options": ["Аватар", "Матрица", "Интерстеллар", "Прометей"], "correct_option_index": 0},
+
+  {"category": "cartoons", "difficulty": "easy", "question_type": "multiple_choice", "text": "Как зовут желток-поварёнка из «Симпсонов», который любит пончики?", "options": ["Гомер", "Барт", "Мистер Бёрнс", "Нед Фландерс"], "correct_option_index": 0},
+  {"category": "cartoons", "difficulty": "easy", "question_type": "multiple_choice", "text": "Какой мультфильм рассказывает о львёнке Симбе?", "options": ["Король Лев", "Мадагаскар", "Зверополис", "Ледниковый период"], "correct_option_index": 0},
+  {"category": "cartoons", "difficulty": "medium", "question_type": "multiple_choice", "text": "Как зовут девочку-воина из мультсериала «Сейлор Мун»?", "options": ["Усаги Цукино", "Ами Мидзуно", "Рэй Хино", "Макото Кино"], "correct_option_index": 0},
+  {"category": "cartoons", "difficulty": "easy", "question_type": "multiple_choice", "text": "Кто из героев «Шрека» всё время говорит про лук и слои?", "options": ["Шрек", "Осёл", "Кот в сапогах", "Пиноккио"], "correct_option_index": 0},
+  {"category": "cartoons", "difficulty": "medium", "question_type": "speed_choice", "text": "В каком мультфильме Пикачу — один из главных героев?", "options": ["Покемон", "Дигимон", "Бейблэйд", "Сейлор Мун"], "correct_option_index": 0},
+
+  {"category": "series", "difficulty": "easy", "question_type": "multiple_choice", "text": "В каком сериале персонажи играют в «Игру в кальмара»?", "options": ["Игра в кальмара", "Бумажный дом", "Очень странные дела", "Тьма"], "correct_option_index": 0},
+  {"category": "series", "difficulty": "easy", "question_type": "multiple_choice", "text": "Как называется сериал о семье драконов Таргариенов?", "options": ["Дом Дракона", "Ведьмак", "Рим", "Викинги"], "correct_option_index": 0},
+  {"category": "series", "difficulty": "medium", "question_type": "multiple_choice", "text": "В каком городе происходит действие сериала «Друзья»?", "options": ["Нью-Йорк", "Лос-Анджелес", "Чикаго", "Сиэтл"], "correct_option_index": 0},
+  {"category": "series", "difficulty": "medium", "question_type": "speed_choice", "text": "Кто играет Геральта в сериале «Ведьмак» от Netflix?", "options": ["Генри Кавилл", "Лиам Хемсворт", "Крис Хемсворт", "Джейсон Момоа"], "correct_option_index": 0},
+  {"category": "series", "difficulty": "hard", "question_type": "multiple_choice", "text": "Как называется сериал-антология о технологиях из будущего от Netflix?", "options": ["Чёрное зеркало", "Электрические сны", "Мы", "Почему женщины убивают"], "correct_option_index": 0},
+
+  {"category": "music", "difficulty": "easy", "question_type": "multiple_choice", "text": "Кто исполнил хит «Shape of You»?", "options": ["Эд Ширан", "Бруно Марс", "Джастин Бибер", "Шон Мендес"], "correct_option_index": 0},
+  {"category": "music", "difficulty": "easy", "question_type": "multiple_choice", "text": "Какая группа исполнила песню «Bohemian Rhapsody»?", "options": ["Queen", "The Beatles", "Led Zeppelin", "Pink Floyd"], "correct_option_index": 0},
+  {"category": "music", "difficulty": "medium", "question_type": "speed_choice", "text": "Сколько струн у классической гитары?", "options": ["4", "5", "6", "7"], "correct_option_index": 2},
+  {"category": "music", "difficulty": "easy", "question_type": "multiple_choice", "text": "Какой инструмент имеет 88 клавиш?", "options": ["Пианино", "Аккордеон", "Орган", "Синтезатор"], "correct_option_index": 0},
+  {"category": "music", "difficulty": "medium", "question_type": "multiple_choice", "text": "Кто из перечисленных — легенда регги?", "options": ["Боб Марли", "Элвис Пресли", "Майкл Джексон", "Фредди Меркьюри"], "correct_option_index": 0},
+  {"category": "music", "difficulty": "medium", "question_type": "multiple_choice", "text": "Какой жанр музыки зародился в Детройте в 1980-х?", "options": ["Техно", "Рок-н-ролл", "Джаз", "Регги"], "correct_option_index": 0},
+
+  {"category": "games", "difficulty": "easy", "question_type": "multiple_choice", "text": "Как зовут водопроводчика из игр Nintendo?", "options": ["Марио", "Соник", "Кратос", "Линк"], "correct_option_index": 0},
+  {"category": "games", "difficulty": "easy", "question_type": "multiple_choice", "text": "В какой игре нужно строить и выживать в мире из блоков?", "options": ["Minecraft", "Fortnite", "Roblox", "Terraria"], "correct_option_index": 0},
+  {"category": "games", "difficulty": "medium", "question_type": "multiple_choice", "text": "Как называется главный герой серии God of War?", "options": ["Кратос", "Атрей", "Локи", "Зевс"], "correct_option_index": 0},
+  {"category": "games", "difficulty": "medium", "question_type": "speed_choice", "text": "В какой игре есть карта «Эрангель»?", "options": ["PUBG", "Dota 2", "CS:GO", "Valorant"], "correct_option_index": 0},
+
+  {"category": "general", "difficulty": "easy", "question_type": "multiple_choice", "text": "Сколько континентов на Земле по распространённой модели?", "options": ["5", "6", "7", "8"], "correct_option_index": 2},
+  {"category": "general", "difficulty": "easy", "question_type": "multiple_choice", "text": "Какой химический элемент обозначается символом O?", "options": ["Золото", "Кислород", "Осмий", "Олово"], "correct_option_index": 1},
+  {"category": "general", "difficulty": "easy", "question_type": "multiple_choice", "text": "Какая планета Солнечной системы самая большая?", "options": ["Земля", "Сатурн", "Юпитер", "Нептун"], "correct_option_index": 2},
+  {"category": "general", "difficulty": "medium", "question_type": "speed_choice", "text": "В каком году человек впервые полетел в космос?", "options": ["1957", "1961", "1969", "1975"], "correct_option_index": 1},
+  {"category": "general", "difficulty": "medium", "question_type": "multiple_choice", "text": "Какой океан самый большой по площади?", "options": ["Атлантический", "Индийский", "Тихий", "Северный Ледовитый"], "correct_option_index": 2}
+]

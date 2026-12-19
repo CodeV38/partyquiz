@@ -1,0 +1,36 @@
+name: PartyQuiz
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install -r backend/requirements.txt
+      - run: python -m pytest -q
+        working-directory: backend
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: |
+          npm install --no-save @playwright/mcp@0.0.88
+          npx playwright install --with-deps chromium
+      - name: Проверка игры в Chromium
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///data/ci.db
+          FRONTEND_BASE_URL: http://partyquiz.test:5512
+        run: |
+          (cd backend && python -m uvicorn app.main:app --port 8512 --no-access-log) &
+          (cd frontend && npm run dev -- --host 127.0.0.1 --port 5512 --strictPort --mode e2e) &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8512/health
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5512/api/config
+          python scripts/e2e.py

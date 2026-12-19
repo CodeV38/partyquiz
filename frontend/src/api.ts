@@ -7,6 +7,7 @@ import type {
   ImportReport,
   MusicItem,
   PlayerJoined,
+  PlayerQuestion,
   RoomCreated,
   RoomInfo,
   SurveyPublicInfo,
@@ -73,7 +74,33 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 }
 
 export const api = {
+  rehearse: () => apiFetch<RoomCreated>("/api/rooms", {
+    method: "POST", body: JSON.stringify({ rehearsal: true }),
+  }),
+  issueRemote: (code: string, token: string) => apiFetch<{ ticket: string }>(`/api/rooms/${code}/remote`, {
+    method: "POST", headers: { "X-Host-Token": token },
+  }),
+  claimRemote: (code: string, ticket: string) => apiFetch<{ host_token: string }>(`/api/rooms/${code}/remote/claim`, {
+    method: "POST", body: JSON.stringify({ ticket }),
+  }),
+  recoverHostAccess: (code: string) => apiFetch<{ host_token: string }>(`/api/rooms/${code}/host-access`, { method: "POST" }),
   getConfig: () => apiFetch<AppConfig>("/api/config"),
+
+  myPlayerQuestions: (code: string, token: string) =>
+    apiFetch<PlayerQuestion[]>(`/api/rooms/${code}/player-questions/mine`, { headers: { "X-Player-Token": token } }),
+
+  proposePlayerQuestion: (code: string, token: string, payload: { text: string; correct_answer_text: string }) =>
+    apiFetch<PlayerQuestion>(`/api/rooms/${code}/player-questions`, {
+      method: "POST", headers: { "X-Player-Token": token }, body: JSON.stringify(payload),
+    }),
+
+  playerQuestions: (code: string, token: string) =>
+    apiFetch<PlayerQuestion[]>(`/api/rooms/${code}/player-questions`, { headers: { "X-Host-Token": token } }),
+
+  buildPlayerRound: (code: string, token: string, questionIds: number[]) =>
+    apiFetch<{ questions_count: number; room: RoomInfo }>(`/api/rooms/${code}/player-questions/build`, {
+      method: "POST", headers: { "X-Host-Token": token }, body: JSON.stringify({ question_ids: questionIds }),
+    }),
 
   createRoom: (payload: { title: string; mode: "solo" | "team"; allow_self_answer: boolean }) =>
     apiFetch<RoomCreated>("/api/rooms", { method: "POST", body: JSON.stringify(payload) }),

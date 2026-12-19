@@ -50,7 +50,7 @@ export function Podium({
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: place === 1 ? 0.25 : 0.1, type: "spring", stiffness: 240, damping: 22 }}
-              className={cn("flex flex-col items-center text-center", compact ? "mb-2" : "mb-3")}
+              className={cn("flex w-full flex-col items-center text-center", compact ? "mb-2" : "mb-3")}
             >
               <div className={cn("mb-1", compact ? "text-2xl" : "text-3xl md:text-5xl")}>{medal}</div>
               {place === 1 && (
@@ -84,11 +84,11 @@ export function Podium({
             <div className={cn(compact ? "mb-2 h-[64px]" : "mb-3 h-[92px]")} />
           )}
           <motion.div
-            initial={{ height: 0 }}
-            animate={{ height: "auto" }}
+            initial={{ opacity: 0, scaleY: 0 }}
+            animate={{ opacity: 1, scaleY: 1 }}
             transition={{ delay: 0.1 + (3 - place) * 0.08, duration: 0.45 }}
             className={cn(
-              "flex w-full items-start justify-center rounded-t-2xl border border-white/10 bg-gradient-to-b font-display font-extrabold text-white/80",
+              "flex w-full origin-bottom items-start justify-center rounded-t-2xl border border-white/10 bg-gradient-to-b font-display font-extrabold text-white/80",
               compact ? "pt-2.5 text-2xl" : "pt-4 text-3xl md:pt-5 md:text-6xl",
               height,
               color,

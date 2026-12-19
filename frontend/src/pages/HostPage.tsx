@@ -1,4 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api";
+import { RemotePairing } from "../components/RemotePairing";
+import { PlayerQuestionsReview } from "../components/PlayerQuestionsReview";
+import { TvScreenButton } from "../components/TvScreenButton";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -10,7 +14,6 @@ import {
   Crown,
   Gamepad2,
   KeyRound,
-  Monitor,
   Pause,
   Play,
   RotateCcw,
@@ -39,17 +42,28 @@ export function HostPage() {
   const queryToken = useMemo(() => new URLSearchParams(location.search).get("token"), [location.search]);
   // QR строится от текущего адреса страницы, чтобы работать по локальному Wi-Fi без пересборки.
   const playUrl = useMemo(() => `${window.location.origin}/play/${roomCode}`, [roomCode]);
-  const [hostToken, setHostToken] = useState<string>(() => queryToken || readHostToken(roomCode));
+  const ticket = new URLSearchParams(location.hash.slice(1)).get("pair");
+  const claimed = useRef("");
+  const [hostToken, setHostToken] = useState<string>(() => ticket ? "" : queryToken || readHostToken(roomCode));
   const [tokenInput, setTokenInput] = useState("");
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (ticket && claimed.current !== ticket) {
+      claimed.current = ticket;
+      api.claimRemote(roomCode, ticket).then(({ host_token }) => {
+        saveHostToken(roomCode, host_token);
+        setHostToken(host_token);
+      }).catch((err) => setActionError(err.message))
+        .finally(() => navigate(`/host/${roomCode}`, { replace: true }));
+    }
     if (queryToken && roomCode) {
       saveHostToken(roomCode, queryToken);
       setHostToken(queryToken);
+      navigate(`/host/${roomCode}`, { replace: true });
     }
-  }, [queryToken, roomCode]);
+  }, [ticket, queryToken, roomCode, navigate]);
 
   const { state, status, lastError, send, clearError } = useGameSocket({
     roomCode: roomCode || undefined,
@@ -63,7 +77,7 @@ export function HostPage() {
   }, [state?.version, lastError]);
 
   const action = (payload: Record<string, unknown>) => {
-    if (pending) return;
+    if (pending || status !== "open") return;
     setPending(true);
     setActionError(null);
     const ok = send(payload);
@@ -81,6 +95,7 @@ export function HostPage() {
     setHostToken(token);
   };
 
+  if (ticket) return <main className="p-8 text-center">Подключаем телефон…</main>;
   if (!hostToken) {
     return (
       <main className="mx-auto flex min-h-[100dvh] w-full max-w-md flex-col justify-center px-4 py-8">
@@ -92,6 +107,7 @@ export function HostPage() {
           <p className="mt-2 text-sm leading-relaxed text-slate-300">
             Чтобы управлять игрой, нужен токен ведущего. Он выдаётся при создании комнаты и хранится в браузере, где вы её создавали.
           </p>
+          {actionError && <p role="alert" className="mt-3 text-amber-200">{actionError}</p>}
           <input
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
@@ -187,19 +203,15 @@ export function HostPage() {
           {phaseLabel(phase)}
         </Badge>
         <div className="flex items-center gap-2">
-          <a
-            href={`/screen/${roomCode}`}
-            target="_blank"
-            rel="noreferrer"
+          <TvScreenButton
+            code={roomCode}
             className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300"
-          >
-            <Monitor className="h-3.5 w-3.5" /> Экран
-          </a>
+          />
           {state.status === "playing" && phase !== "FINISHED" && (
             <button
               type="button"
               onClick={() => {
-                if (window.confirm("Завершить игру досрочно и показать финал?")) send({ type: "host_finish" });
+                if (window.confirm("Завершить игру досрочно и показать финал?")) isHostAction("host_finish");
               }}
               className="rounded-xl border border-rose-400/20 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200"
             >
@@ -209,32 +221,37 @@ export function HostPage() {
         </div>
       </div>
 
+      {phase === "LOBBY" && <RemotePairing code={roomCode} token={hostToken} />}
+      {phase === "LOBBY" && !state.rehearsal && <div className="mb-3"><PlayerQuestionsReview key={roomCode} code={roomCode} token={hostToken} /></div>}
       {phase === "LOBBY" && (
         <GlassCard glow className="flex flex-1 flex-col justify-between p-5">
           <div>
-            <div className="text-5xl">🎉</div>
-            <h1 className="mt-3 font-display text-3xl font-extrabold text-white">Лобби открыто</h1>
+            <h1 className="font-display text-2xl font-extrabold text-white">{state.rehearsal ? "Пробный раунд" : "Лобби открыто"}</h1>
+            {state.rehearsal ? <p className="mt-3 text-sm leading-relaxed text-cyan-100">
+              Откройте «Экран» для показа на ТВ и включите звук. Боты ответят сами. На BUZZ решите, засчитать ли ответ. В конце попробуйте «Ва-банк».
+            </p> : <>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
               Покажите экран друзьям. Игроки сканируют QR-код или вводят код{" "}
               <span className="font-display font-bold tracking-widest text-cyan-200">{roomCode}</span>.
             </p>
             <div className="mt-4 flex justify-center">
-              <QrCard value={playUrl} label="Войти в игру" hint={`Код комнаты: ${roomCode}`} size={168} />
+              <QrCard value={playUrl} label="Войти в игру" hint="После входа можно предложить свои вопросы" size={168} />
             </div>
+            </>}
             <div className="mt-4 grid grid-cols-3 gap-2 text-center">
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
                 <div className="font-display text-2xl font-bold text-white">{state.rounds.length}</div>
-                <div className="text-[11px] text-slate-400">раундов</div>
+                <div className="text-[11px] text-slate-400">Раунды</div>
               </div>
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
                 <div className="font-display text-2xl font-bold text-white">
                   {state.rounds.reduce((sum, r) => sum + r.questions_count, 0)}
                 </div>
-                <div className="text-[11px] text-slate-400">вопросов</div>
+                <div className="text-[11px] text-slate-400">Вопросы</div>
               </div>
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
                 <div className="font-display text-2xl font-bold text-white">{state.players.length}</div>
-                <div className="text-[11px] text-slate-400">игроков</div>
+                <div className="text-[11px] text-slate-400">Игроки</div>
               </div>
             </div>
             <div className="mt-4 flex flex-wrap gap-1.5">
@@ -352,7 +369,11 @@ export function HostPage() {
             <GlassCard className="border-fuchsia-300/30 bg-fuchsia-500/10 p-5 text-center">
               <div className="text-sm font-semibold uppercase tracking-widest text-fuchsia-200">BUZZ!</div>
               <div className="mt-2 font-display text-4xl font-extrabold text-white">{state.buzzer.winner_name}</div>
-              <div className="mt-1 text-sm text-slate-300">Отвечает вслух. Засчитать ответ?</div>
+              <div className="mt-1 text-sm text-slate-300">
+                {state.rehearsal && state.buzzer.winner_name?.startsWith("Бот · ")
+                  ? "Потренируйтесь выносить вердикт. Нажмите «Неверно», чтобы передать ход."
+                  : "Отвечает вслух. Засчитать ответ?"}
+              </div>
               {showCorrect && (
                 <div className="mt-4 rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-3 text-left">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-200">Правильный ответ (виден только ведущему)</div>
@@ -531,6 +552,7 @@ export function HostPage() {
 
       {phase === "PAUSED" && (
         <GlassCard className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+          <RemotePairing code={roomCode} token={hostToken} />
           <div className="text-5xl">⏸</div>
           <h1 className="mt-3 font-display text-3xl font-extrabold text-white">Пауза</h1>
           <p className="mt-2 text-sm text-slate-300">
@@ -547,7 +569,7 @@ export function HostPage() {
           <button
             type="button"
             onClick={() => {
-              if (window.confirm("Завершить игру досрочно?")) send({ type: "host_finish" });
+              if (window.confirm("Завершить игру досрочно?")) isHostAction("host_finish");
             }}
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-rose-400/25 bg-rose-500/10 px-5 py-3 text-sm font-semibold text-rose-200"
           >
@@ -568,14 +590,10 @@ export function HostPage() {
           <AwardsList awards={state.awards} />
           <Leaderboard entries={state.leaderboard} compact limit={8} />
           <div className="mt-auto grid grid-cols-2 gap-2">
-            <a
-              href={`/screen/${roomCode}`}
-              target="_blank"
-              rel="noreferrer"
+            <TvScreenButton
+              code={roomCode}
               className="flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm font-semibold text-slate-200"
-            >
-              <Monitor className="h-4 w-4" /> Экран
-            </a>
+            />
             <button
               type="button"
               onClick={() => navigate(`/admin/builder?room=${roomCode}`)}

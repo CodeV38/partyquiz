@@ -479,6 +479,58 @@ async def test_buzzer_wrong_with_no_time_left_goes_to_reveal():
     assert (await _get_player(anya)).score == 0
 
 
+@pytest.mark.parametrize("kind", ["speed_choice", "buzzer"])
+async def test_reaction_excludes_pause(monkeypatch, kind):
+    data = await _setup_room(questions=[_mc_spec(question_type=kind)])
+    code = data["code"]
+    pid = data["players"]["Аня"]["id"]
+    clock = now_ms()
+    monkeypatch.setattr("app.game_engine.now_ms", lambda: clock)
+    await engine.host_start_game(code)
+    await engine.host_show_question(code)
+    instance = (await _state(code))["question_instance_id"]
+    clock += 150
+    await engine.host_pause(code)
+    clock += 30000
+    await engine.host_resume(code)
+    clock += 250
+    if kind == "buzzer":
+        await engine.press_buzzer(code, pid, instance)
+        clock += 5000
+        await engine.host_judge_buzzer(code, True)
+    else:
+        await engine.submit_answer(code, pid, instance, 1)
+        await engine.host_reveal(code)
+    view = await engine.send_initial_state(code, "screen", None)
+    assert view["results"][0]["reaction_ms"] == 400
+
+
+@pytest.mark.parametrize("kind", ["multiple_choice", "buzzer"])
+async def test_deadline_is_exclusive(monkeypatch, kind):
+    data = await _setup_room(questions=[_mc_spec(question_type=kind)])
+    code = data["code"]
+    pid = data["players"]["Аня"]["id"]
+    await engine.host_start_game(code)
+    await engine.host_show_question(code)
+    state = await _state(code)
+    monkeypatch.setattr("app.game_engine.now_ms", lambda: state["deadline_at_ms"])
+    with pytest.raises(GameError, match="истекло"):
+        if kind == "buzzer":
+            await engine.press_buzzer(code, pid, state["question_instance_id"])
+        else:
+            await engine.submit_answer(code, pid, state["question_instance_id"], 1)
+
+
+async def test_boolean_is_not_an_option_index():
+    data = await _setup_room()
+    code = data["code"]
+    await engine.host_start_game(code)
+    await engine.host_show_question(code)
+    instance = (await _state(code))["question_instance_id"]
+    with pytest.raises(GameError, match="Некорректный вариант"):
+        await engine.submit_answer(code, data["players"]["Аня"]["id"], instance, True)
+
+
 async def test_team_mode_scores_and_one_answer_per_team():
     setup = await _setup_room(
         "TEAM1",
@@ -515,7 +567,7 @@ async def test_team_mode_scores_and_one_answer_per_team():
     gena_view = await engine.send_initial_state(code, "player", gena)
     assert gena_view["mode"] == "team"
     assert [entry["name"] for entry in gena_view["leaderboard"]] == ["Красные", "Синие"]
-    assert gena_view["leaderboard"][0]["score"] == 1000
+    assert all(t["score"] == 0 for t in gena_view["teams"] + gena_view["leaderboard"])
     assert gena_view["leaderboard"][1]["is_current"] is True
     assert gena_view["answered_count"] == 2
     assert gena_view["total_eligible"] == 2
@@ -526,6 +578,7 @@ async def test_team_mode_scores_and_one_answer_per_team():
 
     await engine.host_reveal(code)
     revealed = await engine.send_initial_state(code, "screen", None)
+    assert revealed["leaderboard"][0]["score"] == 1000
     results = {item["player_name"]: item for item in revealed["results"]}
     assert results["Аня"]["team_name"] == "Красные"
     assert results["Вова"]["team_name"] == "Синие"

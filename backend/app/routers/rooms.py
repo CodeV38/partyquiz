@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
+import time
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.game_engine import parse_state
+from app.config import settings
+from app.deps import require_admin
+from app.game_engine import parse_state, visible_score
 from app.models import (
     Player,
     PlayerSession,
@@ -31,6 +35,7 @@ from app.schemas import (
     PlayerJoin,
     PlayerJoined,
     PlayerOut,
+    RemotePairing,
     RoomCreate,
     RoomCreated,
     RoomOut,
@@ -42,6 +47,7 @@ from app.schemas import (
     SurveySubmissionRequest,
 )
 from app.services.question_generator import generate_personal_questions_with_ai
+from app.services.rehearsal import prepare_rehearsal
 from app.utils import generate_room_code, generate_token, utcnow
 
 router = APIRouter(prefix="/api/rooms", tags=["rooms"])
@@ -122,13 +128,13 @@ async def serialize_room(session: AsyncSession, room: Room) -> RoomOut:
                 name=p.name,
                 team_id=p.team_id,
                 team_name=team_by_id[p.team_id].name if p.team_id in team_by_id else None,
-                score=p.score,
+                score=visible_score(state, p),
                 is_connected=p.is_connected,
                 telegram_linked=p.telegram_user_id is not None,
             )
             for p in players
         ],
-        teams=[{"id": t.id, "name": t.name, "color": t.color, "score": t.score} for t in teams],
+        teams=[{"id": t.id, "name": t.name, "color": t.color, "score": visible_score(state, t)} for t in teams],
         rounds=[
             {
                 "id": r.id,
@@ -186,9 +192,48 @@ async def create_room(payload: RoomCreate, session: AsyncSession = Depends(get_d
         version=1,
     )
     session.add(room)
+    if payload.rehearsal:
+        await prepare_rehearsal(session, room)
     await session.commit()
     await session.refresh(room)
     return RoomCreated(room=await serialize_room(session, room), host_token=room.host_token)
+
+
+# Одноразовые коды привязаны к комнате и сбрасываются при перезапуске.
+_tickets: dict[str, tuple[str, float]] = {}
+
+
+@router.post("/{code}/host-access", dependencies=[Depends(require_admin)])
+async def recover_host_access(code: str, session: AsyncSession = Depends(get_db)) -> dict:
+    if not settings.admin_token:
+        raise HTTPException(403, "Восстановление доступно только с настроенным токеном администратора")
+    room = await _get_room_or_404(session, code)
+    return {"host_token": room.host_token}
+
+
+@router.post("/{code}/remote")
+async def issue_remote(code: str, x_host_token: str = Header(default=""),
+                       session: AsyncSession = Depends(get_db)) -> dict:
+    room = await _get_room_or_404(session, code)
+    if not hmac.compare_digest(x_host_token.encode(), room.host_token.encode()):
+        raise HTTPException(403, "Требуется доступ ведущего")
+    now = time.monotonic()
+    for key, (_, deadline) in list(_tickets.items()):
+        if deadline <= now:
+            del _tickets[key]
+    ticket = generate_token(24)
+    _tickets[room.code] = (ticket, now + 120)
+    return {"ticket": ticket}
+
+
+@router.post("/{code}/remote/claim")
+async def claim_remote(code: str, payload: RemotePairing, session: AsyncSession = Depends(get_db)) -> dict:
+    room = await _get_room_or_404(session, code)
+    ticket, deadline = _tickets.get(room.code, ("", 0))
+    if time.monotonic() >= deadline or not hmac.compare_digest(ticket, payload.ticket):
+        raise HTTPException(403, "QR-код недействителен. Создайте новый на пульте.")
+    del _tickets[room.code]
+    return {"host_token": room.host_token}
 
 
 @router.get("/{code}", response_model=RoomOut)
@@ -473,7 +518,7 @@ async def bind_existing_player(
         name=player.name,
         team_id=player.team_id,
         team_name=team.name if team else None,
-        score=player.score,
+        score=visible_score(parse_state(room), player),
         is_connected=player.is_connected,
         telegram_linked=True,
     )

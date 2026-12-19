@@ -185,6 +185,19 @@ class Question(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class PlayerQuestion(Base):
+    """Вопрос участника, ожидающий выбора ведущим."""
+
+    __tablename__ = "player_questions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id", ondelete="CASCADE"), index=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    correct_answer_text: Mapped[str] = mapped_column(Text)
+    game_question_id: Mapped[int | None] = mapped_column(ForeignKey("questions.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Answer(Base):
     __tablename__ = "answers"
     __table_args__ = (UniqueConstraint("question_id", "player_id", name="uq_answer_question_player"),)

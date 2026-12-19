@@ -182,6 +182,18 @@ async def update_question(
         "is_wager": bool(question.is_wager),
     }
     merged.update(changes)
+    old_index = question.correct_option_index
+    if (
+        "correct_answer_text" not in changes
+        and ("options" in changes or "correct_option_index" in changes)
+        and question.options_json
+        and old_index is not None
+        and 0 <= old_index < len(question.options_json)
+        and question.correct_answer_text == question.options_json[old_index]
+        and merged["correct_option_index"] is not None
+    ):
+        # Обновляем производный текст, сохраняя заданное вручную пояснение.
+        merged["correct_answer_text"] = None
     try:
         validated = BankQuestionBaseAdapter.validate(merged)
     except ValueError as exc:

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import confetti from "canvas-confetti";
 import { Coins, Crown, Gamepad2, Pause, Sparkles, Trophy, Users, Wifi, WifiOff } from "lucide-react";
 import { api } from "../api";
@@ -13,7 +13,8 @@ import { MediaPlayer } from "../components/ui/MediaPlayer";
 import { Podium } from "../components/ui/Podium";
 import { QrCard } from "../components/ui/QrCard";
 import { TimerBar } from "../components/ui/TimerBar";
-import { playBuzz, playReveal } from "../lib/audio";
+import { playBuzz, playReveal, playFinal, playTick, playJoin } from "../lib/audio";
+import { Volume2, VolumeX } from "lucide-react";
 import { categoryLabel, cn, formatScore } from "../lib/utils";
 import type { AppConfig, GameState } from "../types";
 
@@ -29,6 +30,7 @@ export function ScreenPage() {
     enabled: Boolean(roomCode),
   });
   const prevPhaseRef = useRef<string | null>(null);
+  const [sound, setSound] = useState(false);
 
   useEffect(() => {
     api.getConfig().then(setConfig).catch(() => undefined);
@@ -37,10 +39,14 @@ export function ScreenPage() {
   useEffect(() => {
     if (!state) return;
     const prev = prevPhaseRef.current;
-    if (state.phase === "BUZZER_LOCKED" && prev !== "BUZZER_LOCKED") playBuzz();
-    if (state.phase === "REVEAL" && prev !== "REVEAL") playReveal();
+    if (sound && prev && prev !== state.phase && prev !== "PAUSED") {
+      if (state.phase === "BUZZER_LOCKED") playBuzz();
+      if (state.phase === "ANSWERING" && prev === "QUESTION_PREVIEW") playJoin();
+      if (state.phase === "REVEAL") playReveal();
+      if (state.phase === "FINISHED") playFinal();
+    }
     prevPhaseRef.current = state.phase;
-  }, [state]);
+  }, [state, sound]);
 
   useEffect(() => {
     if (state?.phase === "FINISHED") {
@@ -76,26 +82,27 @@ export function ScreenPage() {
 
   return (
     <ScreenShell>
-      <ScreenHeader state={state} status={status} />
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={`${state.phase}-${state.round?.index ?? 0}`}
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -12 }}
-          transition={{ duration: 0.28 }}
-          className="relative flex min-h-0 flex-1 flex-col"
-        >
-          {state.phase === "LOBBY" && (
-            <LobbyView state={state} roomCode={roomCode} playUrl={playUrl} surveyUrl={surveyUrl} botUrl={botUrl} />
-          )}
-          {QUESTION_PHASES.has(state.phase) && state.question && (
-            <QuestionView state={state} />
-          )}
-          {state.phase === "ROUND_RESULTS" && <RoundResultsView state={state} />}
-          {state.phase === "FINISHED" && <FinishedView state={state} />}
-        </motion.div>
-      </AnimatePresence>
+      <ScreenHeader state={state} status={status} sound={sound} toggle={() => {
+        setSound(!sound);
+        if (!sound) playJoin();
+      }} />
+      {/* Быстрые команды ведущего не должны ждать завершения предыдущей анимации. */}
+      <motion.div
+        key={`${state.phase}-${state.round?.index ?? 0}`}
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.28 }}
+        className="relative flex min-h-0 flex-1 flex-col"
+      >
+        {state.phase === "LOBBY" && (
+          <LobbyView state={state} roomCode={roomCode} playUrl={playUrl} surveyUrl={surveyUrl} botUrl={botUrl} />
+        )}
+        {QUESTION_PHASES.has(state.phase) && state.question && (
+          <QuestionView state={state} sound={sound} />
+        )}
+        {state.phase === "ROUND_RESULTS" && <RoundResultsView state={state} />}
+        {state.phase === "FINISHED" && <FinishedView state={state} />}
+      </motion.div>
     </ScreenShell>
   );
 }
@@ -110,7 +117,7 @@ function ScreenShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function ScreenHeader({ state, status }: { state: GameState; status: string }) {
+function ScreenHeader({ state, status, sound, toggle }: { state: GameState; status: string; sound: boolean; toggle: () => void }) {
   return (
     <header className="mb-4 flex shrink-0 items-center justify-between gap-4">
       <div className="flex min-w-0 items-center gap-3">
@@ -133,6 +140,11 @@ function ScreenHeader({ state, status }: { state: GameState; status: string }) {
         </div>
       </div>
       <div className="flex items-center gap-3">
+        <button type="button" onClick={toggle} aria-pressed={sound}
+          className="flex shrink-0 items-center gap-2 rounded-full border border-cyan-300/25 bg-cyan-400/10 px-4 py-2 text-sm font-semibold text-cyan-100">
+          {sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
+          {sound ? "Выключить звук" : "Включить звук"}
+        </button>
         {state.mode === "team" && state.teams.length > 0 && (
           <div className="hidden items-center gap-2 xl:flex">
             {state.teams.slice(0, 6).map((team) => (
@@ -239,7 +251,7 @@ function LobbyView({
       </motion.div>
 
       <motion.div initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} className="flex items-center justify-center gap-5">
-        <QrCard value={playUrl} label="Войти в игру" hint={`Код комнаты: ${roomCode}`} size={205} />
+        <QrCard value={playUrl} label="Войти в игру" hint="Вход и свои вопросы" size={205} />
         {botUrl ? (
           <QrCard value={botUrl} label="Заполнить анкету" hint="Личный раунд через Telegram-бота" size={205} />
         ) : (
@@ -250,12 +262,12 @@ function LobbyView({
   );
 }
 
-function QuestionView({ state }: { state: GameState }) {
+function QuestionView({ state, sound }: { state: GameState; sound: boolean }) {
   const question = state.question!;
   const isBuzzer = question.question_type === "buzzer";
   const isWager = question.is_wager;
   // В «Ва-банке» до старта вопроса экран видит только тему и счётчик ставок.
-  const hiddenWager = isWager && state.phase === "QUESTION_PREVIEW";
+  const hiddenWager = question.hidden;
   const wagerTheme = question.round_title || categoryLabel(question.round_category || "") || "На удачу";
   const wagerProgress = state.wager.total > 0 ? Math.min(100, (state.wager.submitted_count / state.wager.total) * 100) : 0;
   const revealed = state.phase === "REVEAL";
@@ -295,6 +307,7 @@ function QuestionView({ state }: { state: GameState }) {
               remainingMs={state.timer.remaining_ms}
               totalMs={totalMs}
               frozen={state.timer.frozen}
+              onTick={sound ? playTick : undefined}
               showNumber
             />
           </div>

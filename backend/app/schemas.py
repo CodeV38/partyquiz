@@ -12,9 +12,14 @@ MediaType = Literal["none", "image", "audio"]
 
 
 class RoomCreate(BaseModel):
+    rehearsal: bool = False
     title: str = Field(default="PartyQuiz", max_length=120)
     mode: Literal["solo", "team"] = "solo"
     allow_self_answer: bool = False
+
+
+class RemotePairing(BaseModel):
+    ticket: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9_-]+$")
 
 
 class PlayerJoin(BaseModel):
@@ -34,6 +39,26 @@ class PlayerJoin(BaseModel):
 class PlayerBindRequest(BaseModel):
     bind_token: str
     player_token: str
+
+
+class PlayerQuestionCreate(BaseModel):
+    text: str = Field(min_length=3, max_length=400)
+    correct_answer_text: str = Field(min_length=1, max_length=200)
+
+    @field_validator("text", "correct_answer_text", mode="before")
+    @classmethod
+    def normalize_text(cls, value: str) -> str:
+        return " ".join(value.split()) if isinstance(value, str) else value
+
+
+class PlayerQuestionOut(PlayerQuestionCreate):
+    id: int
+    player_name: str
+    included: bool
+
+
+class PlayerQuestionRound(BaseModel):
+    question_ids: list[int] = Field(min_length=1, max_length=50)
 
 
 class PlayerOut(BaseModel):
@@ -132,6 +157,14 @@ class BankQuestionBase(BaseModel):
     correct_answer_text: str | None = None
     is_wager: bool = False
 
+    @field_validator("text")
+    @classmethod
+    def validate_text(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 3:
+            raise ValueError("Текст вопроса должен содержать минимум 3 символа")
+        return value
+
     @field_validator("options")
     @classmethod
     def validate_options(cls, value: list[str] | None) -> list[str] | None:
@@ -153,8 +186,15 @@ class BankQuestionBase(BaseModel):
                 raise ValueError("Для вопроса с выбором нужны 4 варианта и correct_option_index")
             if not 0 <= self.correct_option_index < 4:
                 raise ValueError("correct_option_index должен быть от 0 до 3")
-        elif self.question_type == "buzzer" and not (self.correct_answer_text or self.options):
-            raise ValueError("Для buzzer-вопроса нужен correct_answer_text")
+        elif self.question_type == "buzzer":
+            if self.correct_option_index is not None and (
+                not self.options or not 0 <= self.correct_option_index < len(self.options)
+            ):
+                raise ValueError("Индекс должен указывать на существующий вариант ответа")
+            if not (self.correct_answer_text or "").strip():
+                if not self.options or self.correct_option_index is None:
+                    raise ValueError("Для buzzer-вопроса нужен correct_answer_text")
+                self.correct_answer_text = self.options[self.correct_option_index]
         if self.is_wager and self.question_type == "buzzer":
             raise ValueError("Финальная ставка «Ва-банк» доступна только для вопросов с выбором ответа")
         return self

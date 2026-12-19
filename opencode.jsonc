@@ -4,7 +4,7 @@
     "servers": {
       "playwright": {
         "type": "local",
-        "command": ["npx", "-y", "@playwright/mcp@latest", "--browser", "msedge"]
+        "command": ["npx", "-y", "@playwright/mcp@latest", "--browser", "chromium", "--isolated", "--headless"]
       }
     }
   }

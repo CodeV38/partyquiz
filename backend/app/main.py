@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.database import init_db
-from app.routers import bank, bot, rooms, ws
+from app.routers import bank, bot, player_questions, rooms, ws
 from app.runtime import engine
 from app.schemas import ConfigOut, HealthOut
 from app.seed_data import seed_database
@@ -29,7 +29,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="PartyQuiz API", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="PartyQuiz API", version="1.2.0", lifespan=lifespan)
 
 # В локальной сети фронтенд может открываться по IP ноутбука, поэтому CORS открыт.
 # В продакшене фронтенд и API обычно раздаются с одного домена через reverse proxy.
@@ -44,6 +44,7 @@ app.add_middleware(
 app.mount("/media", StaticFiles(directory=str(settings.media_path)), name="media")
 
 app.include_router(rooms.router)
+app.include_router(player_questions.router)
 app.include_router(bank.router)
 app.include_router(bot.router)
 app.include_router(ws.router)

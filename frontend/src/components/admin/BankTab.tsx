@@ -20,6 +20,7 @@ import { api, ApiError } from "../../api";
 import type { BankQuestion, BankQuestionInput, ImportReport, MusicItem } from "../../types";
 import { Badge } from "../ui/Badge";
 import { GlassCard } from "../ui/GlassCard";
+import { IMPORTED_PACK_SEARCH, ImportedPackShortcut } from "./ImportedPackShortcut";
 import {
   CATEGORY_LABELS,
   DIFFICULTY_LABELS,
@@ -307,6 +308,10 @@ export function BankTab() {
       )}
 
       <GlassCard className="p-4">
+        <div className="mb-3"><ImportedPackShortcut onClick={() => {
+          setCategory(""); setDifficulty(""); setMediaType(""); setSource(""); setQuestionType("");
+          setOnlyUnplayed(false); setSearch(IMPORTED_PACK_SEARCH);
+        }} /></div>
         <div className="grid gap-2 md:grid-cols-3 xl:grid-cols-8">
           <div className="relative md:col-span-2">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />

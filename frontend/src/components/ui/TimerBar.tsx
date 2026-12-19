@@ -31,7 +31,7 @@ export function TimerBar({
 
   useEffect(() => {
     setLeft(remainingMs);
-    lastSecondRef.current = null;
+    lastSecondRef.current = Math.ceil(remainingMs / 1000);
     if (frozen || remainingMs <= 0) return;
     const endAt = Date.now() + remainingMs;
     const update = () => {

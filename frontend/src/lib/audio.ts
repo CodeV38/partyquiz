@@ -20,7 +20,6 @@ export function setSoundEnabled(enabled: boolean): void {
 }
 
 export function playTone(frequency: number, duration = 0.12, type: OscillatorType = "sine", volume = 0.08, delay = 0): void {
-  if (!soundEnabled()) return;
   const ctx = getCtx();
   if (!ctx) return;
   const start = ctx.currentTime + delay;
@@ -59,4 +58,14 @@ export function playReveal(): void {
 
 export function playSelect(): void {
   playTone(660, 0.08, "sine", 0.05);
+}
+
+export function playFinal(): void {
+  [392, 523, 659, 784, 1047].forEach((note, i) =>
+    playTone(note, i === 4 ? 0.85 : 0.24, "triangle", 0.09, i * 0.14));
+}
+
+export function playMiss(): void {
+  playTone(330, 0.14, "triangle", 0.07);
+  playTone(196, 0.24, "triangle", 0.07, 0.12);
 }

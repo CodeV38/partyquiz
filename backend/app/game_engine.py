@@ -29,6 +29,7 @@ from app.models import (
 )
 from app.utils import iso_now, now_ms
 from app.ws_manager import ConnectionManager
+from app.services.rehearsal import Rehearsal
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +102,12 @@ def _save_state(room: Room, state: dict[str, Any]) -> None:
     room.updated_at = utcnow()
 
 
+def visible_score(state: dict[str, Any], participant: Player | Team) -> int:
+    """До раскрытия показываем счёт на момент запуска таймера."""
+    key = "team_scores" if isinstance(participant, Team) else "player_scores"
+    return state.get(key, {}).get(str(participant.id), participant.score)
+
+
 def _is_wager_question(question: Question | None) -> bool:
     """«Ва-банк» работает только для вопросов с выбором ответа."""
     return bool(
@@ -160,7 +167,7 @@ def compute_awards(
                 or question.target_display_name
                 or question.target_player_id
             )
-            if is_personal:
+            if is_personal and round_obj.category != "player_questions":
                 personal_correct[pid] = personal_correct.get(pid, 0) + 1
         else:
             streaks[pid] = 0
@@ -247,6 +254,7 @@ def compute_awards(
 class GameEngine:
     def __init__(self, manager: ConnectionManager) -> None:
         self.manager = manager
+        self.rehearsal = Rehearsal()
         self._locks: dict[str, asyncio.Lock] = {}
         self._timers: dict[str, asyncio.Task[Any]] = {}
 
@@ -434,7 +442,8 @@ class GameEngine:
 
         is_wager_q = _is_wager_question(q)
         # До показа вопроса «Ва-банк» игроки и экран видят только тему, текст скрыт.
-        hidden_for_wager = bool(is_wager_q and phase == "QUESTION_PREVIEW" and role != "host")
+        active_phase = state.get("paused_from_phase") if phase == "PAUSED" else phase
+        hidden_for_wager = bool(is_wager_q and active_phase == "QUESTION_PREVIEW" and role != "host")
         wagers: dict[int, int] = {}
         raw_wagers = state.get("wagers") or {}
         if isinstance(raw_wagers, dict):
@@ -446,7 +455,9 @@ class GameEngine:
 
         answered_player_ids = [a.player_id for a in ctx.answers]
         answered_team_ids = [a.team_id for a in ctx.answers if a.team_id is not None]
-        is_observer = bool(q and q.target_player_id and viewer and q.target_player_id == viewer.id and not room.allow_self_answer)
+        player_authored = bool(ctx.current_round and ctx.current_round.category == "player_questions")
+        block_self_answer = player_authored or not room.allow_self_answer
+        is_observer = bool(q and q.target_player_id and viewer and q.target_player_id == viewer.id and block_self_answer)
         viewer_already = False
         if viewer and q:
             viewer_already = viewer.id in answered_player_ids or (
@@ -474,7 +485,7 @@ class GameEngine:
                 "is_wager": is_wager_q,
                 "hidden": hidden_for_wager,
                 "target_display_name": q.target_display_name,
-                "is_personal": bool(q.target_display_name or q.target_player_id),
+                "is_personal": bool(q.target_display_name or q.target_player_id) and not player_authored,
                 "round_title": ctx.current_round.title if ctx.current_round else None,
                 "round_category": ctx.current_round.category if ctx.current_round else None,
                 "correct_option_index": q.correct_option_index if show_correct else None,
@@ -552,27 +563,27 @@ class GameEngine:
 
         leaderboard: list[dict[str, Any]] = []
         if room.mode == "team":
-            ordered_teams = sorted(ctx.teams, key=lambda t: (-t.score, t.name.casefold()))
+            ordered_teams = sorted(ctx.teams, key=lambda t: (-visible_score(state, t), t.name.casefold()))
             for idx, team in enumerate(ordered_teams, start=1):
                 leaderboard.append(
                     {
                         "rank": idx,
                         "id": team.id,
                         "name": team.name,
-                        "score": team.score,
+                        "score": visible_score(state, team),
                         "color": team.color,
                         "is_current": bool(viewer and viewer.team_id == team.id),
                     }
                 )
         else:
-            ordered_players = sorted(ctx.players, key=lambda p: (-p.score, p.name.casefold()))
+            ordered_players = sorted(ctx.players, key=lambda p: (-visible_score(state, p), p.name.casefold()))
             for idx, player in enumerate(ordered_players, start=1):
                 leaderboard.append(
                     {
                         "rank": idx,
                         "id": player.id,
                         "name": player.name,
-                        "score": player.score,
+                        "score": visible_score(state, player),
                         "is_current": bool(viewer and viewer.id == player.id),
                     }
                 )
@@ -598,7 +609,7 @@ class GameEngine:
                 )
 
         eligible_count = len(ctx.teams) if room.mode == "team" else len(ctx.players)
-        if q and q.target_player_id and not room.allow_self_answer and room.mode == "solo":
+        if q and q.target_player_id and block_self_answer and room.mode == "solo":
             eligible_count = max(0, eligible_count - 1)
 
         wager_submitted_ids = [pid for pid in wagers if pid in player_by_id]
@@ -628,16 +639,17 @@ class GameEngine:
                     "name": p.name,
                     "team_id": p.team_id,
                     "team_name": team.name if team else None,
-                    "score": p.score,
+                    "score": visible_score(state, p),
                     "is_connected": p.is_connected,
                 }
             )
         teams_payload = [
-            {"id": t.id, "name": t.name, "color": t.color, "score": t.score} for t in ctx.teams
+            {"id": t.id, "name": t.name, "color": t.color, "score": visible_score(state, t)} for t in ctx.teams
         ]
 
         return {
             "code": room.code,
+            "rehearsal": bool(state.get("bot_ids")),
             "title": room.title,
             "mode": room.mode,
             "status": room.status,
@@ -687,6 +699,7 @@ class GameEngine:
             if not room:
                 return
             ctx = await self._load_ctx(session, room)
+        self.rehearsal.update(self, ctx)
         for conn in self.manager.connections(room.code):
             state = self._build_state(ctx, conn.role, conn.player_id)
             await self.manager.send(conn, {"type": "room_state", "state": state})
@@ -827,6 +840,8 @@ class GameEngine:
         reason: str,
     ) -> None:
         state["phase"] = "REVEAL"
+        state.pop("player_scores", None)
+        state.pop("team_scores", None)
         state["deadline_at_ms"] = None
         state["remaining_ms_at_lock"] = None
         self._cancel_timer(room.code)
@@ -836,6 +851,8 @@ class GameEngine:
         self, session: AsyncSession, room: Room, state: dict[str, Any], reason: str
     ) -> None:
         state["phase"] = "FINISHED"
+        state.pop("player_scores", None)
+        state.pop("team_scores", None)
         state["deadline_at_ms"] = None
         state["remaining_ms_at_lock"] = None
         state["paused_from_phase"] = None
@@ -868,6 +885,7 @@ class GameEngine:
                 if not ctx.active_rounds:
                     raise GameError("Сначала соберите хотя бы один вопрос")
                 state = default_state()
+                state["bot_ids"] = ctx.state.get("bot_ids", [])
                 round_obj, questions = ctx.active_rounds[0]
                 state["round_index"] = 0
                 state["question_index"] = 0
@@ -898,6 +916,8 @@ class GameEngine:
                     raise GameError("Текущий вопрос не найден")
                 now = now_ms()
                 duration_ms = max(1, q.time_limit_sec) * 1000
+                state["player_scores"] = {str(p.id): p.score for p in ctx.players}
+                state["team_scores"] = {str(t.id): t.score for t in ctx.teams}
                 state["phase"] = "ANSWERING"
                 state["question_started_at_ms"] = now
                 state["deadline_at_ms"] = now + duration_ms
@@ -949,8 +969,7 @@ class GameEngine:
                         )
                     ).scalar_one_or_none()
                     if existing is None:
-                        started = state.get("question_started_at_ms") or now_ms()
-                        reaction_ms = max(0, int(state.get("buzzer_winner_ms") or now_ms()) - int(started))
+                        reaction_ms = max(0, q.time_limit_sec * 1000 - int(state["remaining_ms_at_lock"]))
                         session.add(
                             Answer(
                                 question_id=q.id,
@@ -1169,16 +1188,18 @@ class GameEngine:
                 if q.question_type not in ("multiple_choice", "speed_choice"):
                     raise GameError("В этом вопросе нельзя выбрать вариант")
                 options = q.options_json or []
-                if not isinstance(option_index, int) or not 0 <= option_index < len(options):
+                if type(option_index) is not int or not 0 <= option_index < len(options):
                     raise GameError("Некорректный вариант ответа")
                 player = await session.get(Player, player_id)
                 if player is None or player.room_id != room.id:
                     raise GameError("Игрок не найден в комнате")
-                if q.target_player_id == player.id and not room.allow_self_answer:
+                if q.target_player_id == player.id and (
+                    not room.allow_self_answer or ctx.current_round and ctx.current_round.category == "player_questions"
+                ):
                     raise GameError("На своём вопросе нельзя отвечать")
                 now = now_ms()
                 deadline = state.get("deadline_at_ms")
-                if not deadline or now > deadline:
+                if not deadline or now >= deadline:
                     await self._enter_reveal(session, room, state, "answer_after_timeout")
                     _save_state(room, state)
                     await session.commit()
@@ -1191,8 +1212,8 @@ class GameEngine:
                     ]:
                         raise GameError("Ваша команда уже ответила на этот вопрос")
                     correct = q.correct_option_index == option_index
-                    started = int(state.get("question_started_at_ms") or now)
-                    reaction_ms = max(0, now - started)
+                    remaining = int(deadline) - now
+                    reaction_ms = max(0, q.time_limit_sec * 1000 - remaining)
                     wager_amount: int | None = None
                     if _is_wager_question(q):
                         raw_wagers = state.get("wagers") or {}
@@ -1209,7 +1230,6 @@ class GameEngine:
                             base = q.points
                             if q.question_type == "speed_choice":
                                 duration_ms = max(1, q.time_limit_sec * 1000)
-                                remaining = max(0, int(deadline) - now)
                                 bonus = round(base * 0.5 * remaining / duration_ms)
                                 points = base + bonus
                             else:
@@ -1309,7 +1329,9 @@ class GameEngine:
                 player = await session.get(Player, player_id)
                 if player is None or player.room_id != room.id:
                     raise GameError("Игрок не найден в комнате")
-                if q.target_player_id == player.id and not room.allow_self_answer:
+                if q.target_player_id == player.id and (
+                    not room.allow_self_answer or ctx.current_round and ctx.current_round.category == "player_questions"
+                ):
                     raise GameError("На своём вопросе нельзя отвечать")
                 if player.id in (state.get("buzzer_failed_player_ids") or []):
                     raise GameError("Вы уже ошиблись в этом вопросе")
@@ -1317,7 +1339,7 @@ class GameEngine:
                     raise GameError("Ваша команда уже ошиблась в этом вопросе")
                 now = now_ms()
                 deadline = state.get("deadline_at_ms")
-                if not deadline or now > deadline:
+                if not deadline or now >= deadline:
                     raise GameError("Время на вопрос истекло")
                 remaining = max(0, int(deadline) - now)
                 state["phase"] = "BUZZER_LOCKED"

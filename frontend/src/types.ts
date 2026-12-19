@@ -1,5 +1,13 @@
 export type Role = "screen" | "host" | "player";
 
+export interface PlayerQuestion {
+  id: number;
+  player_name: string;
+  text: string;
+  correct_answer_text: string;
+  included: boolean;
+}
+
 export interface QuestionPayload {
   id: number;
   instance_id: string | null;
@@ -98,6 +106,7 @@ export interface ResultEntry {
 }
 
 export interface GameState {
+  rehearsal: boolean;
   code: string;
   title: string;
   mode: "solo" | "team";

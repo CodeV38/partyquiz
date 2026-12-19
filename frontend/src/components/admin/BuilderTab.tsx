@@ -11,7 +11,6 @@ import {
   Dices,
   ExternalLink,
   ListChecks,
-  Monitor,
   Plus,
   RefreshCw,
   Shuffle,
@@ -26,6 +25,10 @@ import type { AppConfig, BankQuestion, RoomInfo } from "../../types";
 import { Badge } from "../ui/Badge";
 import { GlassCard } from "../ui/GlassCard";
 import { QrCard } from "../ui/QrCard";
+import { TvScreenButton } from "../TvScreenButton";
+import { RemotePairing } from "../RemotePairing";
+import { PlayerQuestionsReview } from "../PlayerQuestionsReview";
+import { IMPORTED_PACK_SEARCH, ImportedPackShortcut } from "./ImportedPackShortcut";
 import {
   CATEGORY_LABELS,
   DIFFICULTY_LABELS,
@@ -33,6 +36,7 @@ import {
   categoryLabel,
   formatScore,
   readHostToken,
+  saveHostToken,
 } from "../../lib/utils";
 
 const CATEGORY_OPTIONS = ["movies", "cartoons", "series", "music", "games", "general", "custom"];
@@ -48,6 +52,7 @@ export function BuilderTab() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [recoveringHost, setRecoveringHost] = useState(false);
 
   // Создание комнаты
   const [title, setTitle] = useState("Пятничный квиз");
@@ -386,16 +391,12 @@ export function BuilderTab() {
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                <a
-                  href={`/screen/${room.code}`}
-                  target="_blank"
-                  rel="noreferrer"
+                <TvScreenButton
+                  code={room.code}
                   className="flex items-center gap-2 rounded-xl border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-400/20"
-                >
-                  <Monitor className="h-4 w-4" /> Экран <ExternalLink className="h-3 w-3" />
-                </a>
+                />
                 <a
-                  href={`/host/${room.code}${hostToken ? `?token=${encodeURIComponent(hostToken)}` : ""}`}
+                  href={`/host/${room.code}`}
                   target="_blank"
                   rel="noreferrer"
                   className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold transition ${
@@ -413,6 +414,27 @@ export function BuilderTab() {
             {!hostToken && (
               <div className="mt-3 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
                 Токен ведущего не найден в этом браузере. Откройте комнату в том же браузере, где создавали её, или вставьте токен на странице пульта.
+                {config?.admin_required && <button type="button" disabled={recoveringHost} onClick={async () => {
+                  setRecoveringHost(true);
+                  setError(null);
+                  try {
+                    const access = await api.recoverHostAccess(room.code);
+                    saveHostToken(room.code, access.host_token);
+                    setNotice("Доступ ведущего восстановлен");
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Не удалось восстановить доступ");
+                  } finally {
+                    setRecoveringHost(false);
+                  }
+                }} className="mt-2 block w-full rounded-xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-sm font-semibold text-amber-100">
+                  {recoveringHost ? "Восстанавливаем…" : "Восстановить доступ ведущего"}
+                </button>}
+              </div>
+            )}
+            {hostToken && (
+              <div className="mt-4 flex flex-col gap-2">
+                <RemotePairing code={room.code} token={hostToken} />
+                <p className="-mt-2 text-xs text-slate-400">Закрытый QR-код только для ведущего.</p>
               </div>
             )}
 
@@ -423,7 +445,7 @@ export function BuilderTab() {
                 <Stat label="Игроков" value={room.players.length} />
               </div>
               <div className="flex items-center justify-center gap-3">
-                <QrCard value={playUrl} label="Вход игроков" size={116} hint={room.code} />
+                <QrCard value={playUrl} label="Вход игроков" size={116} hint="Предложить вопросы" />
                 {botUrl ? (
                   <QrCard value={botUrl} label="Анкета в боте" size={116} hint="Личный раунд" />
                 ) : (
@@ -451,6 +473,10 @@ export function BuilderTab() {
               </div>
             )}
           </GlassCard>
+
+          {hostToken && room.status === "lobby" && (
+            <PlayerQuestionsReview key={room.code} code={room.code} token={hostToken} onBuilt={setRoom} />
+          )}
 
           <GlassCard className="p-5">
             <div className="mb-3 flex items-center justify-between">
@@ -671,6 +697,11 @@ export function BuilderTab() {
               </select>
             </div>
             {bankError && <div className="mt-3 rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-xs text-rose-100">{bankError}</div>}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <ImportedPackShortcut onClick={() => {setBankCategory(""); setBankSearch(IMPORTED_PACK_SEARCH);}} />
+              {!!bankItems.length && <button type="button" onClick={() => setSelectedIds(bankItems.map(q => q.id))}
+                className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-200">Выбрать найденные ({bankItems.length})</button>}
+            </div>
             <div className="scrollbar-thin mt-3 max-h-[420px] space-y-2 overflow-y-auto pr-1">
               {bankLoading && <div className="p-4 text-center text-sm text-slate-400">Загружаем вопросы...</div>}
               {!bankLoading && bankItems.length === 0 && <div className="p-4 text-center text-sm text-slate-400">Ничего не найдено</div>}

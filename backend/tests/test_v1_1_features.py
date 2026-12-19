@@ -282,6 +282,27 @@ async def test_bank_is_wager_validation_and_round_copy(client: httpx.AsyncClient
         assert question.is_wager is True
 
 
+async def test_bank_patch_refreshes_derived_answer(client: httpx.AsyncClient):
+    question = await _create_wager_bank_question(client)
+    path = f"/api/bank/questions/{question['id']}"
+    changed = await client.patch(path, json={"correct_option_index": 2})
+    assert changed.json()["correct_answer_text"] == "C"
+    edited = await client.patch(path, json={"options": ["A", "B", "X", "D"]})
+    assert edited.json()["correct_answer_text"] == "X"
+    custom = await client.patch(path, json={"correct_answer_text": "X — пояснение"})
+    assert custom.status_code == 200
+    edited = await client.patch(path, json={"options": ["A", "B", "X", "Y"]})
+    assert edited.json()["correct_answer_text"] == "X — пояснение"
+    assert (await client.patch(path, json={"text": "   "})).status_code == 422
+
+
+async def test_buzzer_requires_valid_answer(client: httpx.AsyncClient):
+    payload = {"question_type": "buzzer", "text": "Вопрос?", "options": list("ABCD")}
+    for index in (None, -1, 4):
+        response = await client.post("/api/bank/questions", json={**payload, "correct_option_index": index})
+        assert response.status_code == 422
+
+
 async def test_wager_preview_hides_question_and_scoring_by_wager(client: httpx.AsyncClient):
     bank_q = await _create_wager_bank_question(client, "Секретный вопрос?")
     created = await _create_room(client)
@@ -325,6 +346,13 @@ async def test_wager_preview_hides_question_and_scoring_by_wager(client: httpx.A
     assert anya_view["wager"]["my_amount"] is None
     assert anya_view["wager"]["total"] == 2
     assert anya_view["can"]["wager"] is True
+    await engine.host_pause(code)
+    for role, pid in (("player", anya["player_id"]), ("screen", None)):
+        paused = await engine.send_initial_state(code, role, pid)
+        assert paused["question"]["hidden"] is True
+        assert paused["question"]["text"] is None
+        assert paused["question"]["options"] is None
+    await engine.host_resume(code)
     assert anya_view["question"]["correct_option_index"] is None
 
     # Защита бэкенда: отрицательная, нецелая и превышающая баланс ставки отклоняются.
@@ -359,6 +387,12 @@ async def test_wager_preview_hides_question_and_scoring_by_wager(client: httpx.A
     # Верный ответ: +ставка (700), а не базовые 1000 очков. Неверный: -ставка (500).
     await engine.submit_answer(code, anya["player_id"], instance, 1)
     await engine.submit_answer(code, boris["player_id"], instance, 0)
+    await engine.host_pause(code)
+    screen = await engine.send_initial_state(code, "screen", None)
+    public = (await client.get(f"/api/rooms/{code}")).json()
+    for rows in (screen["players"], screen["leaderboard"], public["players"]):
+        assert {p["name"]: p["score"] for p in rows} == {"Аня": 1000, "Борис": 500}
+    await engine.host_resume(code)
     async with async_session_factory() as session:
         anya_row = await session.get(Player, anya["player_id"])
         boris_row = await session.get(Player, boris["player_id"])

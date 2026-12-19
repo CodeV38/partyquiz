@@ -32,6 +32,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   games: "Игры",
   general: "Общие знания",
   personal: "Личный раунд",
+  player_questions: "Вопросы от игроков",
   custom: "Свои вопросы",
 };
 

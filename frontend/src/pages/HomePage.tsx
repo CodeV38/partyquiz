@@ -35,6 +35,20 @@ export function HomePage() {
     }
   };
 
+  const rehearse = async () => {
+    setCreating(true);
+    setError(null);
+    try {
+      const { room, host_token } = await api.rehearse();
+      saveHostToken(room.code, host_token);
+      navigate(`/host/${room.code}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Не удалось запустить репетицию");
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const joinGame = (event: FormEvent) => {
     event.preventDefault();
     const code = joinCode.trim().toUpperCase();
@@ -46,7 +60,7 @@ export function HomePage() {
   };
 
   return (
-    <main className="relative mx-auto flex min-h-[100dvh] w-full max-w-6xl flex-col px-4 py-8 md:px-8 md:py-12">
+    <main className="relative mx-auto flex min-h-[100dvh] w-full max-w-6xl flex-col overflow-x-clip px-4 py-8 md:px-8 md:py-12">
       <div className="pointer-events-none absolute -left-32 top-10 h-72 w-72 rounded-full bg-blue-500/20 blur-3xl" />
       <div className="pointer-events-none absolute -right-24 top-40 h-80 w-80 rounded-full bg-fuchsia-500/15 blur-3xl" />
 
@@ -86,7 +100,15 @@ export function HomePage() {
             Собери игру из готовых вопросов, покажи QR-код на большом экране и управляй с телефона.
             А секретный личный раунд из Telegram-анкет устроит настоящий сюрприз друзьям.
           </p>
-          <div className="mt-8 flex flex-wrap gap-3 text-sm text-slate-300">
+          <button type="button" disabled={creating} onClick={rehearse}
+            className="mt-6 flex w-full items-center gap-4 rounded-2xl border border-cyan-300/30 bg-cyan-400/10 p-4 text-left transition hover:bg-cyan-400/20 disabled:opacity-50">
+            <Play className="h-6 w-6 text-cyan-200" />
+            <span className="flex-1"><strong className="font-display text-sm text-cyan-100">Репетиция с ботами</strong>
+              <span className="mt-1 block text-sm text-slate-300">4 вопроса · 3 бота · без подготовки</span>
+            </span>
+            <ArrowRight className="h-5 w-5 text-cyan-200" />
+          </button>
+          <div className="mt-6 flex flex-wrap gap-3 text-sm text-slate-300">
             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">📺 Экран на ТВ</span>
             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">📱 Пульт ведущего</span>
             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">⚡ BUZZ на скорость</span>

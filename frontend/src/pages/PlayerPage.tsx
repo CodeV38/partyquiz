@@ -21,10 +21,11 @@ import { AnswerButton } from "../components/ui/AnswerButton";
 import { Badge } from "../components/ui/Badge";
 import { BuzzButton } from "../components/ui/BuzzButton";
 import { GlassCard } from "../components/ui/GlassCard";
+import { PlayerQuestionsForm } from "../components/PlayerQuestionsForm";
 import { Leaderboard } from "../components/ui/Leaderboard";
 import { Podium } from "../components/ui/Podium";
 import { TimerBar } from "../components/ui/TimerBar";
-import { playBuzz, playSelect, setSoundEnabled, soundEnabled } from "../lib/audio";
+import { playBuzz, playSelect, playMiss, playReveal, setSoundEnabled, soundEnabled } from "../lib/audio";
 import {
   categoryLabel,
   clearStoredPlayer,
@@ -73,6 +74,15 @@ export function PlayerPage() {
       .then(setRoomInfo)
       .catch((err) => setRoomError(err instanceof ApiError ? err.message : "Комната не найдена"));
   }, [roomCode]);
+
+  const lastResult = useRef<string | null>(null);
+  useEffect(() => {
+    if (state?.phase !== "REVEAL" || !state.question || !stored || lastResult.current === state.question.instance_id) return;
+    lastResult.current = state.question.instance_id;
+    const team = state.players.find(p => p.id === stored.player_id)?.team_id;
+    const result = state.results?.find(r => r.player_id === stored.player_id || (team && r.team_id === team));
+    if (result && sound) result.is_correct ? playReveal() : playMiss();
+  }, [state, stored, sound]);
 
   // Если игрок ещё не входил, а в ссылке есть bind-токен — подставим имя из анкеты.
   useEffect(() => {
@@ -150,6 +160,7 @@ export function PlayerPage() {
     const next = !sound;
     setSound(next);
     setSoundEnabled(next);
+    if (next) playSelect();
   };
 
   const leaveSession = () => {
@@ -163,7 +174,7 @@ export function PlayerPage() {
   const submitAnswer = (index: number) => {
     if (!state?.question?.instance_id || !state.can.answer) return;
     navigator.vibrate?.(30);
-    playSelect();
+    if (sound) playSelect();
     setSelectedIndex(index);
     const ok = send({
       type: "submit_answer",
@@ -176,7 +187,7 @@ export function PlayerPage() {
   const pressBuzz = () => {
     if (!state || !state.can.buzz || !state.question?.instance_id) return;
     navigator.vibrate?.([30, 40, 60]);
-    playBuzz();
+    if (sound) playBuzz();
     send({ type: "press_buzzer", question_instance_id: state.question.instance_id });
   };
 
@@ -185,7 +196,7 @@ export function PlayerPage() {
     const balance = Math.max(0, state.players.find((p) => p.id === stored?.player_id)?.score ?? 0);
     const value = Math.max(0, Math.min(balance, Math.round(Number.isFinite(amount) ? amount : 0)));
     navigator.vibrate?.(20);
-    playSelect();
+    if (sound) playSelect();
     send({ type: "submit_wager", question_instance_id: state.question.instance_id, amount: value });
   };
 
@@ -373,6 +384,8 @@ export function PlayerPage() {
           )}
 
           {phase === "LOBBY" && (
+            <>
+            {!state.rehearsal && <PlayerQuestionsForm key={roomCode} code={roomCode} token={stored.player_token} />}
             <GlassCard className="flex flex-1 flex-col justify-between p-5">
               <div>
                 <Badge tone="green">Ты в игре</Badge>
@@ -402,6 +415,7 @@ export function PlayerPage() {
                 </div>
               </div>
             </GlassCard>
+            </>
           )}
 
           {phase === "QUESTION_PREVIEW" && question && question.is_wager && (
@@ -646,7 +660,7 @@ export function PlayerPage() {
                     </div>
                   ) : iAmObserver ? (
                     <div className="w-full rounded-2xl border border-yellow-300/30 bg-yellow-300/10 p-5 text-center text-sm text-yellow-100">
-                      Ты герой этого вопроса — кнопка BUZZ недоступна.
+                      {question.round_category === "player_questions" ? "Это твой вопрос — дождись ответа других игроков." : "Ты герой этого вопроса — кнопка BUZZ недоступна."}
                     </div>
                   ) : iAmFailed ? (
                     <div className="w-full rounded-2xl border border-rose-400/30 bg-rose-500/10 p-5 text-center text-sm text-rose-100">
